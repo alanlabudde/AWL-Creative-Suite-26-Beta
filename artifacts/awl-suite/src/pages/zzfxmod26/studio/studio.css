@@ -410,8 +410,10 @@
 }
 
 /* Touch performance controls sit beside the keyboard, without covering keys. */
-.keyboard-deck { display: flex; align-items: stretch; gap: 8px; min-width: 0; }
-.keyboard-deck > .keys { flex: 1; min-width: 0; }
+.keyboard-deck { display: grid; grid-template-columns: max-content minmax(0, 1fr); grid-template-rows: auto auto; column-gap: 8px; row-gap: 4px; align-items: stretch; min-width: 0; }
+.keyboard-deck > .perf-deck-left { grid-column: 1; grid-row: 1; }
+.keyboard-deck > .keys { grid-column: 2; grid-row: 1; min-width: 0; width: 100%; }
+.keyboard-deck > .microtonal-row { grid-column: 2; grid-row: 2; width: 100%; margin-top: 0; }
 .perf-deck-left { display: flex; align-items: stretch; gap: 6px; flex: 0 0 auto; }
 .perf-slot { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 52px; min-width: 0; }
 .perf-target-select { width: 100%; height: 20px; border: 1px solid var(--line); background: #f0eee6; color: var(--ink); padding: 0 2px; font: 7px "DM Mono", monospace; }

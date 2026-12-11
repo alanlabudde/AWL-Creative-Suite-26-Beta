@@ -606,7 +606,6 @@ function Keyboard({
         </div>
         <StaffOverlay notes={soundingNotes} />
       </div>
-    </div>
     <div className={`microtonal-row ${useIncorrectMicrotonalLayout ? "microtonal-row-original" : "microtonal-row-aligned"}`} aria-label="Quarter-tone keys" onPointerMove={glidePointer}>
       {Array.from({ length: 24 }, (_, index) => {
         const baseNote = shiftKeyboardNote(`${["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"][index % 12]}${4 + Math.floor(index / 12)}`, octaveShift);
@@ -635,6 +634,7 @@ function Keyboard({
           onLostPointerCapture={releaseNote}
         ><span className="micro-key-label"><b>{baseNote.replace(/\d+$/, "")}</b><small>{useIncorrectMicrotonalLayout ? `${octave}+½` : `${octave}·½`}</small></span></button>;
       })}
+    </div>
     </div>
     <div className="pedal-latch-row">
       <label className="damper-tail-control" htmlFor="pedal-damper-tail">
