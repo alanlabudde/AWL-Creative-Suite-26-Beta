@@ -1,0 +1,486 @@
+// Polyhédronisme
+// ===================================================================================================
+//
+// A toy for constructing and manipulating polyhedra.
+//
+// Copyright 2026, Anselm Levskaya
+// Released under the MIT License
+//
+
+/* eslint-disable camelcase */
+/* eslint-disable standard/array-bracket-even-spacing */
+import { add, sub, mult, mag2, linePointDist2, normal, __range__,
+  random, sigfigs, planararea, faceSignature, sqrt, sin, cos, PI, pow } from './geo.js';
+import { canonicalXYZ, adjustXYZ } from './geo_operators.js';
+import { sortFacesCarefully } from './depth.js';
+import { rwb_palette, PRESET_PALETTES, hextofloats, floatstohex, hsl2rgb,
+  rndcolors, shufflePalette, normalizeHex } from './palettes.js';
+
+export { rwb_palette, PRESET_PALETTES, hextofloats, floatstohex, hsl2rgb,
+  rndcolors, shufflePalette, normalizeHex };
+
+export const VISIBILITY_ZNORMAL_CUTOFF = -Infinity;
+export const COLOR_METHOD = 'signature';
+export const COLOR_SENSITIVITY = 2;
+
+
+// Polyhedra Functions
+// =================================================================================================
+//
+// Topology stored as set of faces.  Each face is list of n vertex indices
+// corresponding to one oriented, n-sided face.  Vertices listed clockwise as seen from outside.
+
+// Generate an array of edges [v1,v2] for the face.
+const faceToEdges = function (face) {
+  const edges = [];
+  let [v1] = face.slice(-1);
+  for (let v2 of face) {
+    edges.push([v1, v2]);
+    v1 = v2;
+  }
+  return edges;
+};
+
+
+// Polyhedra Coloring Functions
+// =================================================================================================
+export const palette = function (n, pal = (typeof PALETTE !== 'undefined' ? PALETTE : rwb_palette)) {
+  const p = (pal && pal.length) ? pal : rwb_palette;
+  const k = ((n % p.length) + p.length) % p.length;
+  return hextofloats(p[k]);
+};
+
+// Color the faces of the polyhedra for display
+export const paintPolyhedron = function (poly) {
+  poly.face_classes = [];
+  const colormemory = {};
+
+  // memoized color assignment to faces of similar areas
+  const colorassign = function (hash, colormemory) {
+    // const hash = ar;
+    if (hash in colormemory) {
+      return colormemory[hash];
+    } else {
+      const fclr = Object.keys(colormemory).length;
+      colormemory[hash] = fclr;
+      return fclr;
+    }
+  };
+
+  for (var f of poly.faces) {
+    var clr, face_verts;
+    if (COLOR_METHOD === 'area') {
+      // color by face planar area assuming flatness
+      face_verts = f.map(v => poly.vertices[v])
+      clr = colorassign(sigfigs(planararea(face_verts), COLOR_SENSITIVITY), colormemory);
+    } else if (COLOR_METHOD === 'signature') {
+      // color by congruence signature
+      face_verts = f.map(v => poly.vertices[v])
+      clr = colorassign(faceSignature(face_verts, COLOR_SENSITIVITY), colormemory);
+    } else {
+      // color by face-sidedness
+      clr = f.length - 3;
+    }
+    poly.face_classes.push(clr);
+  }
+  poly.num_face_classes = Object.keys(colormemory).length;
+  console.log(poly.num_face_classes + ' face classes');
+  return poly;
+};
+
+// z sorts faces of poly
+// -------------------------------------------------------------------------
+export const sortFaces = function (poly, mode = 'FAST') {
+  if (mode === 'FAST') {
+    sortFacesFast(poly); // defined below
+  } else {
+    sortFacesCarefully(poly); // much, much more complicated, slower, ~perfect
+  }
+}
+
+// Very fast, practical face-ordering that works fine for most polyhedra.
+// - Fails for mixtures of long, thin faces and smaller polygons.
+export const sortFacesFast = function (poly) {
+  const centroids = poly.centers();
+  const normals = poly.normals();
+
+  // Painter's algorithm
+  // const zCentroidSort = (a, b) => a[0][2] - b[0][2];
+
+  // Modified Painter's algorithm
+  // First sort by faces pointing backwards, if both point forwards compare centroids z-depth.
+  const zCentroidNormalSort = function (a, b) {
+    return -1000 * (a[1][2] < -0.01) + 1000 * (b[1][2] < -0.01) + a[0][2] - b[0][2];
+  }
+  const zsortIndex = poly.faces
+    .map((_, idx) => [centroids[idx], normals[idx], idx])
+    .sort(zCentroidNormalSort)
+    .map(x => x[2]);
+
+  // sort all face-associated properties
+  poly.faces = zsortIndex.map(idx => poly.faces[idx]);
+  poly.face_classes = zsortIndex.map(idx => poly.face_classes[idx]);
+  poly.visibility = zsortIndex.map(idx => normals[idx][2] > VISIBILITY_ZNORMAL_CUTOFF);
+};
+
+
+export class Polyhedron {
+  // constructor of initially null polyhedron
+  constructor (verts, faces, name) {
+    // array of faces.  faces.length = # faces
+    this.faces = faces || [];
+    // array of vertex coords.  vertices.length = # of vertices
+    this.vertices  = verts || [];
+    // name used for linking
+    this.name = name  || 'null polyhedron';
+    // used for rendering
+    this.visibility = [];
+  }
+
+  // return a non-redundant list of the polyhedron's edges
+  edges () {
+    let e, a, b;
+    const uniqEdges = {};
+    const faceEdges = this.faces.map(faceToEdges);
+    for (let edgeSet of faceEdges) {
+      for (e of edgeSet) {
+        if (e[0] < e[1]) {
+          [a, b] = e;
+        } else {
+          [b, a] = e;
+        }
+        uniqEdges[`${a}~${b}`] = e;
+      }
+    }
+    return Object.values(uniqEdges);
+  }
+
+  // get array of face centers
+  centers () {
+    const centersArray = [];
+    for (let face of this.faces) {
+      let fcenter = [0, 0, 0];
+      // average vertex coords
+      for (let vidx of face) {
+        fcenter = add(fcenter, this.vertices[vidx]);
+      }
+      centersArray.push(mult(1.0 / face.length, fcenter));
+    }
+    // return face-ordered array of centroids
+    return centersArray;
+  }
+
+  // get array of face normals
+  normals () {
+    const normalsArray = [];
+    for (let face of this.faces) {
+      normalsArray.push(normal(face.map(vidx => this.vertices[vidx])));
+    }
+    return normalsArray;
+  }
+
+  // get array of array of vertices in faces
+  faceVerts () {
+    const vertsArray = [];
+    for (let face of this.faces) {
+      vertsArray.push(face.map(vidx => this.vertices[vidx]));
+    }
+    return vertsArray;
+  }
+
+  // informative string
+  data () {
+    const nEdges = (this.faces.length + this.vertices.length) - 2; // E = V + F - 2
+    return `${this.faces.length} faces, ${nEdges} edges, ${this.vertices.length} vertices`;
+  }
+
+  moreData () {
+    return `min edge length ${this.minEdgeLength().toPrecision(2)}<br>` +
+           `min face radius ${this.minFaceRadius().toPrecision(2)}`;
+  }
+
+  minEdgeLength () {
+    let min2 = Number.MAX_VALUE;
+    // Compute minimum edge length
+    for (let e of this.edges()) {
+      // square of edge length
+      const d2 = mag2(sub(this.vertices[e[0]], this.vertices[e[1]]));
+      if (d2 < min2) {
+        min2 = d2;
+      }
+    }
+    // This is normalized if rescaling has happened.
+    return sqrt(min2);
+  }
+
+  minFaceRadius () {
+    let min2 = Number.MAX_VALUE;
+    const nFaces = this.faces.length;
+    const centers = this.centers();
+    for (let f = 0, end = nFaces; f < end; f++) {
+      const c = centers[f];
+      for (let e of faceToEdges(this.faces[f])) {
+        // Check distance from center to each edge.
+        const de2 = linePointDist2(this.vertices[e[0]], this.vertices[e[1]], c);
+        if (de2 < min2) {
+          min2 = de2;
+        }
+      }
+    }
+    return sqrt(min2);
+  }
+}
+
+
+// ===================================================================================================
+// Primitive Polyhedra Seeds
+// ===================================================================================================
+
+export const tetrahedron = function () {
+  const poly = new Polyhedron();
+  poly.name = 'T';
+  poly.faces = [ [0, 1, 2], [0, 2, 3], [0, 3, 1], [1, 3, 2] ];
+  poly.vertices  = [ [1.0, 1.0, 1.0], [1.0, -1.0, -1.0], [-1.0, 1.0, -1.0], [-1.0, -1.0, 1.0] ];
+  return poly;
+};
+
+export const octahedron = function () {
+  const poly = new Polyhedron();
+  poly.name = 'O';
+  poly.faces = [ [0, 1, 2], [0, 2, 3], [0, 3, 4], [0, 4, 1], [1, 4, 5], [1, 5, 2], [2, 5, 3], [3, 5, 4] ];
+  poly.vertices  = [ [0, 0, 1.414], [1.414, 0, 0], [0, 1.414, 0], [-1.414, 0, 0], [0, -1.414, 0], [0, 0, -1.414] ];
+  return poly;
+};
+
+export const cube = function () {
+  const poly = new Polyhedron();
+  poly.name = 'C';
+  poly.faces = [ [3, 0, 1, 2], [3, 4, 5, 0], [0, 5, 6, 1], [1, 6, 7, 2], [2, 7, 4, 3], [5, 4, 7, 6] ];
+  poly.vertices  = [
+    [0.707, 0.707, 0.707], [-0.707, 0.707, 0.707], [-0.707, -0.707, 0.707], [0.707, -0.707, 0.707],
+    [0.707, -0.707, -0.707], [0.707, 0.707, -0.707], [-0.707, 0.707, -0.707], [-0.707, -0.707, -0.707] ];
+  return poly;
+};
+
+export const icosahedron = function () {
+  const poly = new Polyhedron();
+  poly.name = 'I';
+  poly.faces = [ [0, 1, 2], [0, 2, 3], [0, 3, 4], [0, 4, 5],
+    [0, 5, 1], [1, 5, 7], [1, 7, 6], [1, 6, 2],
+    [2, 6, 8], [2, 8, 3], [3, 8, 9], [3, 9, 4],
+    [4, 9, 10], [4, 10, 5], [5, 10, 7], [6, 7, 11],
+    [6, 11, 8], [7, 10, 11], [8, 11, 9], [9, 11, 10] ];
+
+  poly.vertices = [ [0, 0, 1.176], [1.051, 0, 0.526],
+    [0.324, 1.0, 0.525], [-0.851, 0.618, 0.526],
+    [-0.851, -0.618, 0.526], [0.325, -1.0, 0.526],
+    [0.851, 0.618, -0.526], [0.851, -0.618, -0.526],
+    [-0.325, 1.0, -0.526], [-1.051, 0, -0.526],
+    [-0.325, -1.0, -0.526], [0, 0, -1.176] ];
+  return poly;
+};
+
+export const dodecahedron = function () {
+  const poly = new Polyhedron();
+  poly.name = 'D';
+  poly.faces = [ [0, 1, 4, 7, 2], [0, 2, 6, 9, 3], [0, 3, 8, 5, 1],
+    [1, 5, 11, 10, 4], [2, 7, 13, 12, 6], [3, 9, 15, 14, 8],
+    [4, 10, 16, 13, 7], [5, 8, 14, 17, 11], [6, 12, 18, 15, 9],
+    [10, 11, 17, 19, 16], [12, 13, 16, 19, 18], [14, 15, 18, 19, 17] ];
+  poly.vertices = [ [0, 0, 1.07047], [0.713644, 0, 0.797878],
+    [-0.356822, 0.618, 0.797878], [-0.356822, -0.618, 0.797878],
+    [0.797878, 0.618034, 0.356822], [0.797878, -0.618, 0.356822],
+    [-0.934172, 0.381966, 0.356822], [0.136294, 1.0, 0.356822],
+    [0.136294, -1.0, 0.356822], [-0.934172, -0.381966, 0.356822],
+    [0.934172, 0.381966, -0.356822], [0.934172, -0.381966, -0.356822],
+    [-0.797878, 0.618, -0.356822], [-0.136294, 1.0, -0.356822],
+    [-0.136294, -1.0, -0.356822], [-0.797878, -0.618034, -0.356822],
+    [0.356822, 0.618, -0.797878], [0.356822, -0.618, -0.797878],
+    [-0.713644, 0, -0.797878], [0, 0, -1.07047] ];
+  return poly;
+};
+
+export const prism = function (n) {
+  let i;
+  const theta = (2 * PI) / n; // pie angle
+  const h = sin(theta / 2); // half-edge
+  let poly = new Polyhedron();
+  poly.name = `P${n}`;
+
+  for (i = 0; i < n; i++) { // vertex #'s 0 to n-1 around one face
+    poly.vertices.push([-cos(i * theta), -sin(i * theta),  -h]);
+  }
+  for (i = 0; i < n; i++) { // vertex #'s n to 2n-1 around other
+    poly.vertices.push([-cos(i * theta), -sin(i * theta), h]);
+  }
+
+  poly.faces.push(__range__(n - 1, 0, true));  // top
+  poly.faces.push(__range__(n, 2 * n, false)); // bottom
+  for (i = 0; i < n; i++) { // n square sides
+    poly.faces.push([i, (i + 1) % n, ((i + 1) % n) + n, i + n]);
+  }
+
+  poly = adjustXYZ(poly, 1);
+  return poly;
+};
+
+export const antiprism = function (n) {
+  let i;
+  const theta = (2 * PI) / n; // pie angle
+  let h = sqrt(1 - (4 / ((4 + (2 * cos(theta / 2))) - (2 * cos(theta)))));
+  let r = sqrt(1 - (h * h));
+  const f = sqrt((h * h) + pow(r * cos(theta / 2), 2));
+  // correction so edge midpoints (not vertices) on unit sphere
+  r = -r / f;
+  h = -h / f;
+  let poly = new Polyhedron();
+  poly.name = `A${n}`;
+
+  for (i = 0; i < n; i++) { // vertex #'s 0...n-1 around one face
+    poly.vertices.push([r * cos(i * theta), r * sin(i * theta), h]);
+  }
+  for (i = 0; i < n; i++) { // vertex #'s n...2n-1 around other
+    poly.vertices.push([r * cos((i + 0.5) * theta), r * sin((i + 0.5) * theta), -h]);
+  }
+
+  poly.faces.push(__range__(n - 1, 0, true));   // top
+  poly.faces.push(__range__(n, (2 * n) - 1, true)); // bottom
+  for (i = 0; i <= n - 1; i++) { // 2n triangular sides
+    poly.faces.push([i, (i + 1) % n, i + n]);
+    poly.faces.push([i, i + n, ((((n + i) - 1) % n) + n)]);
+  }
+
+  poly = adjustXYZ(poly, 1);
+  return poly;
+};
+
+export const pyramid = function (n) {
+  let i;
+  const theta = (2 * PI) / n; // pie angle
+  const height = 1;
+  let poly = new Polyhedron();
+  poly.name = `Y${n}`;
+
+  for (i = 0; i < n; i++) { // vertex #'s 0...n-1 around one face
+    poly.vertices.push([-cos(i * theta), -sin(i * theta), -0.2]);
+  }
+  poly.vertices.push([0, 0, height]); // apex
+
+  poly.faces.push(__range__(n - 1, 0, true)); // base
+  for (i = 0; i < n; i++) { // n triangular sides
+    poly.faces.push([i, (i + 1) % n, n]);
+  }
+
+  poly = canonicalXYZ(poly, 3);
+  return poly;
+};
+
+export const cupola = function (n, alpha, height) {
+  let i;
+  if (n === undefined) { n = 3; }
+  if (alpha === undefined) { alpha = 0.0; }
+
+  let poly = new Polyhedron();
+  poly.name = `U${n}`;
+
+  if (n < 2) {
+    return poly;
+  }
+
+  let s = 1.0;
+  // alternative face/height scaling
+  // let rb = s / 2 / sin(PI / 2 / n - alpha);
+  let rb = s / 2 / sin(PI / 2 / n);
+  let rt = s / 2 / sin(PI / n);
+  if (height === undefined) {
+    height = (rb - rt);
+    // set correct height for regularity for n=3,4,5
+    if (n >= 2 && n <= 5) {
+      height = s * sqrt(1 - 1 / 4 / sin(PI / n) / sin(PI / n));
+    }
+  }
+  // init 3N vertices
+  for (i = 0; i < 3 * n; i++) {
+    poly.vertices.push([0, 0, 0]);
+  }
+  // fill vertices
+  for (i = 0; i < n; i++) {
+    poly.vertices[2 * i] = [
+      rb * cos(PI * (2 * i) / n + PI / 2 / n + alpha),
+      rb * sin(PI * (2 * i) / n + PI / 2 / n + alpha),
+      0.0];
+    poly.vertices[2 * i + 1] = [
+      rb * cos(PI * (2 * i + 1) / n + PI / 2 / n - alpha),
+      rb * sin(PI * (2 * i + 1) / n + PI / 2 / n - alpha),
+      0.0];
+    poly.vertices[2 * n + i] = [
+      rt * cos(2 * PI * i / n),
+      rt * sin(2 * PI * i / n),
+      height];
+  }
+
+  poly.faces.push(__range__(2 * n - 1, 0, true)); // base
+  poly.faces.push(__range__(2 * n, 3 * n - 1, true)); // top
+  for (i = 0; i < n; i++) { // n triangular sides and n square sides
+    poly.faces.push([(2 * i + 1) % (2 * n), (2 * i + 2) % (2 * n), 2 * n + (i + 1) % n]);
+    poly.faces.push([2 * i, (2 * i + 1) % (2 * n), 2 * n + (i + 1) % n, 2 * n + i]);
+  }
+
+  return poly;
+}
+
+export const anticupola = function (n, alpha, height) {
+  let i;
+  if (n === undefined) { n = 3; }
+  if (alpha === undefined) { alpha = 0.0; }
+
+  let poly = new Polyhedron();
+  poly.name = `U${n}`;
+
+  if (n < 3) {
+    return poly;
+  }
+
+  let s = 1.0;
+  // alternative face/height scaling
+  // let rb = s / 2 / sin(PI / 2 / n - alpha);
+  let rb = s / 2 / sin(PI / 2 / n);
+  let rt = s / 2 / sin(PI / n);
+  if (height === undefined) {
+    height = (rb - rt);
+  }
+  // init 3N vertices
+  for (i = 0; i < 3 * n; i++) {
+    poly.vertices.push([0, 0, 0]);
+  }
+  // fill vertices
+  for (i = 0; i < n; i++) {
+    poly.vertices[2 * i] = [
+      rb * cos(PI * (2 * i) / n + alpha),
+      rb * sin(PI * (2 * i) / n + alpha),
+      0.0];
+    poly.vertices[2 * i + 1] = [
+      rb * cos(PI * (2 * i + 1) / n - alpha),
+      rb * sin(PI * (2 * i + 1) / n - alpha),
+      0.0];
+    poly.vertices[2 * n + i] = [
+      rt * cos(2 * PI * i / n),
+      rt * sin(2 * PI * i / n),
+      height];
+  }
+
+  poly.faces.push(__range__(2 * n - 1, 0, true)); // base
+  poly.faces.push(__range__(2 * n, 3 * n - 1, true)); // top
+  // n triangular sides and n square sides
+  for (i = 0; i < n; i++) {
+    poly.faces.push([(2 * i) % (2 * n), (2 * i + 1) % (2 * n), 2 * n + (i) % n]);
+    poly.faces.push([2 * n + (i + 1) % n, (2 * i + 1) % (2 * n), (2 * i + 2) % (2 * n)]);
+    poly.faces.push([2 * n + (i + 1) % n, 2 * n + (i) % n, (2 * i + 1) % (2 * n)]);
+  }
+
+  return poly;
+}
+
+// Johnson solids geometry in separate file
+export { johnson } from './johnson_solids.js';
+

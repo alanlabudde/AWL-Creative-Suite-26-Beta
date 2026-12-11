@@ -1,0 +1,2378 @@
+GRAHAM BELL — SOURCE HANDOFF CONTINUATION
+Part 4 of 6: Complete Surface Editor packing/ directory plus its shared packing solver
+Snapshot date: 2026-11-30
+This is a continuation of the larger read-only source bundle, organized to reduce transfer/paste cutoffs.
+All listed text files are included in full. Binary files, if any, are identified by size and SHA-256 but not embedded.
+Files in this part: 17
+
+=== PART FILE MANIFEST ===
+TEXT | 1553 bytes | SHA-256 9ece7fc7c7685371bf2120a2c7278e635fa07527363f023edab38e4d7c767fc5 | artifacts/awl-suite/src/pages/surface-editor/packing/assembly.ts
+TEXT | 6561 bytes | SHA-256 de6ce222e7f84be215c44e0c68649b17d5618c95be6f62a824573064b96afe98 | artifacts/awl-suite/src/pages/surface-editor/packing/collision.ts
+TEXT | 10692 bytes | SHA-256 eac323f0c563291e5d8091b225dd2e97b1bcb76f87654b49e29c3d5d1645e711 | artifacts/awl-suite/src/pages/surface-editor/packing/geometry.ts
+TEXT | 38 bytes | SHA-256 1f33db3fee98e882958734b33de77693edb830403eecb69bff68c2bfccaa95d2 | artifacts/awl-suite/src/pages/surface-editor/packing/limits.ts
+TEXT | 2024 bytes | SHA-256 6eb102933bb6ef91d8a87ccbc260015fcb4b1dab169ebcdf471a70c29f3618ae | artifacts/awl-suite/src/pages/surface-editor/packing/mixedAssembly.ts
+TEXT | 1291 bytes | SHA-256 bd6ed53eae453880623dbaee229e146bceb9c58becc91084f18eb411c00d7d0a | artifacts/awl-suite/src/pages/surface-editor/packing/multiGeometry.test.ts
+TEXT | 6026 bytes | SHA-256 92d2da3960b354cf970c9ed53f9da4f237e649954ae0b498c4449364ef0234a4 | artifacts/awl-suite/src/pages/surface-editor/packing/multiGeometry.ts
+TEXT | 3274 bytes | SHA-256 c4526c8ab824127133682039def41092b6fa1f5027edb529b0f222cf08da49a0 | artifacts/awl-suite/src/pages/surface-editor/packing/multiNearbyPlacement.ts
+TEXT | 6001 bytes | SHA-256 1c004b634bfaa48f0af18261b21cdb1291ad1997ed134f7cef8e7a2d6d3dd308 | artifacts/awl-suite/src/pages/surface-editor/packing/multiSaved.ts
+TEXT | 13773 bytes | SHA-256 27c19541a7cccabb2465a52d22d44d5720828e987da37e0ab840ade21c171e58 | artifacts/awl-suite/src/pages/surface-editor/packing/multiSearch.ts
+TEXT | 3045 bytes | SHA-256 1cc87ec096f653eac03f046f879a4e43a281ebac8d4d4e0c581c738c18cebbac | artifacts/awl-suite/src/pages/surface-editor/packing/nearbyPlacement.ts
+TEXT | 4940 bytes | SHA-256 58bd016687f8165611d81f4e52ad7deb87bcd69e1500b91f7a71be7d36badef2 | artifacts/awl-suite/src/pages/surface-editor/packing/saved.ts
+TEXT | 11402 bytes | SHA-256 7ab1e60dd91f327eebaac95603b2aac379dfa05024bf967335637e5a2aacc127 | artifacts/awl-suite/src/pages/surface-editor/packing/search.ts
+TEXT | 6950 bytes | SHA-256 86d4e1e3e2e925dfdcd66039ef863d65dc394c9aa6ff63de03f8dcfb3445fdcb | artifacts/awl-suite/src/pages/surface-editor/packing/transparentSort.ts
+TEXT | 8927 bytes | SHA-256 39538033be838f55bb5f6ccdc5e59e77a5dde275de4248bfccdbc94358ec5990 | artifacts/awl-suite/src/pages/surface-editor/packing/useMultiPacking.ts
+TEXT | 5997 bytes | SHA-256 4335d726fedf618d8dd4b8b2c97394ab0256adf574b631686d14df76c70fa83b | artifacts/awl-suite/src/pages/surface-editor/packing/usePacking.ts
+TEXT | 9172 bytes | SHA-256 95d11358fe8219371c5885667207848b8a1f1a59ef4a69f1bafd4fb71d0a5296 | lib/awl-shared/src/packing-solver.ts
+
+=== FULL FILE CONTENTS ===
+
+=== FILE: artifacts/awl-suite/src/pages/surface-editor/packing/assembly.ts | 1553 bytes | SHA-256 9ece7fc7c7685371bf2120a2c7278e635fa07527363f023edab38e4d7c767fc5 ===
+import { Vector3 } from 'three';
+import { buildRenderDataFromMesh, type PolyhedronRenderData } from '../polyhedronAdapter';
+import type { PackingSnapshot } from './search';
+
+/** Assemble for the existing renderer. Physics poses retain original units; only the whole view is fitted. */
+export function packingRenderData(source: PolyhedronRenderData, snapshot: PackingSnapshot): PolyhedronRenderData {
+  const vertices: number[][] = [];
+  const faces: number[][] = [];
+  const stages: number[] = [];
+  const visibleFaces: boolean[] = [];
+  // Keep faces intact for separated/penetrating/partial contacts. A bond is not a hole.
+  const internal = new Set<string>();
+  const scale = 1.35 / snapshot.viewRadius;
+  snapshot.poses.forEach((pose, body) => {
+    const offset = vertices.length;
+    for (let i = 0; i < source.vertices.length; i += 3) {
+      const p = new Vector3().fromArray(source.vertices, i).applyQuaternion(pose.rotation).add(pose.position).multiplyScalar(scale);
+      vertices.push([p.x, p.y, p.z]);
+    }
+    source.faces.forEach((face, index) => {
+      faces.push(face.map(v => v + offset));
+      stages.push(body);
+      visibleFaces.push(!internal.has(`${body}:${index}`));
+    });
+  });
+  return buildRenderDataFromMesh({
+    recipe: source.recipe,
+    name: `${source.name} · magnetic packing experiment`,
+    vertices, faces, visibleFaces,
+    faceBirthStages: Uint8Array.from(stages),
+    conwayStageLabels: snapshot.poses.map((_, i) => `Body ${i + 1}`),
+    cellCount: snapshot.poses.length,
+    isCellAssembly: true,
+  });
+}
+
+=== END FILE: artifacts/awl-suite/src/pages/surface-editor/packing/assembly.ts ===
+
+=== FILE: artifacts/awl-suite/src/pages/surface-editor/packing/collision.ts | 6561 bytes | SHA-256 de6ce222e7f84be215c44e0c68649b17d5618c95be6f62a824573064b96afe98 ===
+import type { Collider, World } from '@dimforge/rapier3d-compat';
+import type { PackingPrototype, Pose } from './geometry';
+import { Vector3 } from 'three';
+
+let initialization: Promise<typeof import('@dimforge/rapier3d-compat')> | undefined;
+export function loadPackingRapier() {
+  if (!initialization) {
+    initialization = import('@dimforge/rapier3d-compat').then(async module => {
+      await module.init();
+      return module;
+    }).catch(error => { initialization = undefined; throw error; });
+  }
+  return initialization;
+}
+
+/** Query-only world: no gravity or solver step can compress the accepted assembly. */
+export class PackingCollisionWorld {
+  private constructor(
+    private world: World,
+    private colliders: Collider[],
+    private prototypes: PackingPrototype[],
+    private poses: Pose[],
+  ) {}
+
+  static async create(prototype: PackingPrototype | PackingPrototype[], poses: Pose[]) {
+    const rapier = await loadPackingRapier();
+    const world = new rapier.World({ x: 0, y: 0, z: 0 });
+    const prototypes = Array.isArray(prototype) ? prototype : poses.map(() => prototype);
+    if (prototypes.length !== poses.length) {
+      world.free();
+      throw new Error('Every packing body needs its own matching shape geometry.');
+    }
+    try {
+      const colliders = poses.map((pose, index) => {
+        const desc = rapier.ColliderDesc.convexHull(prototypes[index].vertices);
+        if (!desc) throw new Error(`Rapier could not create a collision shape for body ${index + 1}.`);
+        return world.createCollider(desc.setTranslation(pose.position.x, pose.position.y, pose.position.z).setRotation(pose.rotation));
+      });
+      return new PackingCollisionWorld(world, colliders, prototypes, poses);
+    } catch (error) { world.free(); throw error; }
+  }
+
+  setPose(index: number, pose: Pose) {
+    this.colliders[index].setTranslation(pose.position);
+    this.colliders[index].setRotation(pose.rotation);
+    this.poses[index] = pose;
+  }
+
+  overlaps(index: number, penetrationAllowance = 0, againstIndices?: Iterable<number>): boolean {
+    const pose = this.poses[index];
+    const own = this.prototypes[index];
+    const others = Array.from(againstIndices ?? this.colliders.keys());
+    for (const other of others) {
+      if (other < 0 || other >= this.colliders.length) continue;
+      if (other === index) continue;
+      const theirs = this.prototypes[other];
+      const tolerance = Math.max(own.tolerance, theirs.tolerance) * 4;
+      const requiredGap = -penetrationAllowance;
+      const searchDistance = Math.max(0, requiredGap) + tolerance;
+      const diameter = own.radius + theirs.radius + searchDistance;
+      if (pose.position.distanceToSquared(this.poses[other].position) > diameter * diameter) continue;
+      const contact = this.colliders[index].contactCollider(this.colliders[other], searchDistance);
+      const useRapier = own.collisionMode === 'rapier' || theirs.collisionMode === 'rapier';
+      const clearance = useRapier ? Infinity : this.signedClearance(index, other);
+      const measured = useRapier
+        ? (contact?.distance ?? Infinity)
+        : clearance <= 0 ? clearance : (contact?.distance ?? clearance);
+      if (measured < requiredGap - tolerance) return true;
+    }
+    return false;
+  }
+
+  overlapsMixed(index: number, signedPenetrationPercent: number, againstIndices: Iterable<number>): boolean {
+    const own = this.prototypes[index];
+    const pose = this.poses[index];
+    for (const other of Array.from(againstIndices)) {
+      if (other < 0 || other >= this.colliders.length || other === index) continue;
+      const theirs = this.prototypes[other];
+      const tolerance = Math.max(own.tolerance, theirs.tolerance) * 4;
+      const pairAllowance = signedPenetrationPercent * Math.min(own.radius, theirs.radius) * 2 / 100;
+      const requiredGap = -pairAllowance;
+      const searchDistance = Math.max(0, requiredGap) + tolerance;
+      const diameter = own.radius + theirs.radius + searchDistance;
+      if (pose.position.distanceToSquared(this.poses[other].position) > diameter * diameter) continue;
+      const contact = this.colliders[index].contactCollider(this.colliders[other], searchDistance);
+      const useRapier = own.collisionMode === 'rapier' || theirs.collisionMode === 'rapier';
+      const clearance = useRapier ? Infinity : this.signedClearance(index, other);
+      const measured = useRapier
+        ? (contact?.distance ?? Infinity)
+        : clearance <= 0 ? clearance : (contact?.distance ?? clearance);
+      if (measured < requiredGap - tolerance) return true;
+    }
+    return false;
+  }
+
+  private signedClearance(a: number, b: number): number {
+    const first = this.prototypes[a];
+    const second = this.prototypes[b];
+    const poseA = this.poses[a];
+    const poseB = this.poses[b];
+    const vertices = (prototype: PackingPrototype, pose: Pose) =>
+      Array.from({ length: prototype.vertices.length / 3 }, (_, index) =>
+        new Vector3().fromArray(prototype.vertices, index * 3)
+          .applyQuaternion(pose.rotation).add(pose.position));
+    const pointsA = vertices(first, poseA);
+    const pointsB = vertices(second, poseB);
+    const separated = (axis: Vector3) => {
+      if (axis.lengthSq() < 1e-12) return Infinity;
+      axis.normalize();
+      let minA = Infinity, maxA = -Infinity, minB = Infinity, maxB = -Infinity;
+      for (const point of pointsA) {
+        const value = point.dot(axis);
+        minA = Math.min(minA, value);
+        maxA = Math.max(maxA, value);
+      }
+      for (const point of pointsB) {
+        const value = point.dot(axis);
+        minB = Math.min(minB, value);
+        maxB = Math.max(maxB, value);
+      }
+      return Math.min(maxA - minB, maxB - minA);
+    };
+    let minimumPenetration = Infinity;
+    let maximumGap = 0;
+    const testAxis = (axis: Vector3) => {
+      const distance = separated(axis);
+      if (distance < 0) maximumGap = Math.max(maximumGap, -distance);
+      else minimumPenetration = Math.min(minimumPenetration, distance);
+    };
+    first.faces.forEach(face => testAxis(face.normal.clone().applyQuaternion(poseA.rotation)));
+    second.faces.forEach(face => testAxis(face.normal.clone().applyQuaternion(poseB.rotation)));
+    first.edgeDirections.forEach(edgeA => {
+      second.edgeDirections.forEach(edgeB => {
+        testAxis(edgeA.clone().applyQuaternion(poseA.rotation)
+          .cross(edgeB.clone().applyQuaternion(poseB.rotation)));
+      });
+    });
+    return maximumGap > 0 ? maximumGap : -minimumPenetration;
+  }
+
+  free() { this.world.free(); }
+}
+
+=== END FILE: artifacts/awl-suite/src/pages/surface-editor/packing/collision.ts ===
+
+=== FILE: artifacts/awl-suite/src/pages/surface-editor/packing/geometry.ts | 10692 bytes | SHA-256 eac323f0c563291e5d8091b225dd2e97b1bcb76f87654b49e29c3d5d1645e711 ===
+import { Matrix4, Quaternion, Vector3 } from 'three';
+import type { PolyhedronRenderData } from '../polyhedronAdapter';
+
+export interface Pose {
+  position: Vector3;
+  rotation: Quaternion;
+}
+export interface PackingFace {
+  index: number;
+  points: Vector3[];
+  center: Vector3;
+  normal: Vector3;
+  signature: string;
+}
+export interface PackingPrototype {
+  source: PolyhedronRenderData;
+  vertices: Float32Array;
+  faces: PackingFace[];
+  radius: number;
+  tolerance: number;
+  characteristicLength: number;
+  edgeDirections: Vector3[];
+  collisionMode?: 'sat' | 'rapier';
+  sizeFactor?: number;
+}
+export interface PackingBond {
+  a: number;
+  faceA: number;
+  b: number;
+  faceB: number;
+  fullFace?: boolean;
+  nearbyContact?: boolean;
+}
+
+/** Partial contacts: oppose support-face normals and align corners/edge directions. */
+export function* cornerMatches(moving: PackingFace, fixed: PackingFace, pose: Pose): Generator<Pose> {
+  const sourceX = moving.points[1].clone().sub(moving.points[0]).normalize();
+  const sourceFrame = new Matrix4().makeBasis(sourceX, new Vector3().crossVectors(moving.normal, sourceX), moving.normal);
+  for (let i = 0; i < fixed.points.length; i++) {
+    const a = fixed.points[i], b = fixed.points[(i + fixed.points.length - 1) % fixed.points.length];
+    const normal = fixed.normal.clone().negate();
+    const x = b.clone().sub(a).normalize();
+    const frame = new Matrix4().makeBasis(x, new Vector3().crossVectors(normal, x), normal);
+    const rotation = new Quaternion().setFromRotationMatrix(frame.multiply(sourceFrame.clone().transpose())).normalize();
+    const position = a.clone().sub(moving.points[0].clone().applyQuaternion(rotation));
+    yield {
+      position: position.applyQuaternion(pose.rotation).add(pose.position),
+      rotation: pose.rotation.clone().multiply(rotation).normalize(),
+    };
+  }
+}
+export const identityPose = (): Pose => ({ position: new Vector3(), rotation: new Quaternion() });
+export const clonePose = (p: Pose): Pose => ({ position: p.position.clone(), rotation: p.rotation.clone() });
+
+const MAX_COLLISION_EDGE_DIRECTIONS = 24;
+
+function selectRepresentativeEdgeDirections(directions: Vector3[], limit: number): Vector3[] {
+  if (directions.length <= limit) return directions;
+  const selected = [directions[0]];
+  const selectedIndices = new Set([0]);
+  while (selected.length < limit) {
+    let bestIndex = -1;
+    let bestDistance = -1;
+    for (let index = 0; index < directions.length; index += 1) {
+      if (selectedIndices.has(index)) continue;
+      const direction = directions[index];
+      const nearestAngularDistance = Math.min(
+        ...selected.map(existing => 1 - Math.abs(existing.dot(direction))),
+      );
+      if (nearestAngularDistance > bestDistance) {
+        bestDistance = nearestAngularDistance;
+        bestIndex = index;
+      }
+    }
+    if (bestIndex < 0) break;
+    selectedIndices.add(bestIndex);
+    selected.push(directions[bestIndex]);
+  }
+  return selected;
+}
+
+/** Prepare validated convex geometry and bounded collision/search metadata. */
+export function preparePrototype(source: PolyhedronRenderData): PackingPrototype {
+  if (source.isCellAssembly) throw new Error('Choose a single solid, not an existing lattice. Reusable clusters come after this foundation.');
+  if (source.vertexCount > 512 || source.faceCount > 256) {
+    throw new Error('This recipe is too detailed for the foundation experiment (512 vertices / 256 faces maximum). Try fewer Conway steps.');
+  }
+  const vertices = Array.from({ length: source.vertices.length / 3 }, (_, i) =>
+    new Vector3().fromArray(source.vertices, i * 3));
+  if (vertices.length < 4 || vertices.some(p => ![p.x, p.y, p.z].every(Number.isFinite))) {
+    throw new Error('The solid has invalid vertices.');
+  }
+  const center = vertices.reduce((sum, v) => sum.add(v), new Vector3()).multiplyScalar(1 / vertices.length);
+  const radius = Math.max(...vertices.map(v => v.length()));
+  const tolerance = Math.max(radius * 2e-5, 1e-7);
+  const allEdges: number[] = [];
+  const edgeCounts = new Map<string, number>();
+  const faces: PackingFace[] = source.faces.map((indices, index) => {
+    if (indices.length < 3 || indices.some(i => !vertices[i])) throw new Error('The solid has an invalid face.');
+    indices.forEach((a, j) => {
+      const b = indices[(j + 1) % indices.length];
+      const key = a < b ? `${a}:${b}` : `${b}:${a}`;
+      edgeCounts.set(key, (edgeCounts.get(key) ?? 0) + 1);
+    });
+    const points = indices.map(i => vertices[i].clone());
+    const fc = points.reduce((sum, p) => sum.add(p), new Vector3()).multiplyScalar(1 / points.length);
+    const normal = new Vector3();
+    for (let j = 0; j < points.length; j++) {
+      normal.add(new Vector3().crossVectors(
+        points[j].clone().sub(fc), points[(j + 1) % points.length].clone().sub(fc),
+      ));
+    }
+    if (normal.length() < tolerance * tolerance) throw new Error('A face has collapsed; it cannot be magnetically matched.');
+    normal.normalize();
+    if (normal.dot(fc.clone().sub(center)) < 0) { normal.negate(); points.reverse(); }
+    if (points.some(p => Math.abs(normal.dot(p.clone().sub(fc))) > tolerance)) {
+      throw new Error('This recipe has non-planar faces. Magnetic matching requires flat faces in this first stage.');
+    }
+    if (vertices.some(p => normal.dot(p.clone().sub(fc)) > tolerance)) {
+      throw new Error('This shape is concave. A faithful compound collider is needed; the experiment will not substitute a filled-in convex hull.');
+    }
+    const lengths = points.map((p, j) => p.distanceTo(points[(j + 1) % points.length]));
+    allEdges.push(...lengths);
+    if (lengths.some(l => l < tolerance)) throw new Error('A face has a zero-length edge.');
+    const signature = `${points.length}:${lengths.map(l => Math.round(l / (tolerance * 10))).sort((a, b) => a - b).join(',')}`;
+    return { index, points, center: fc, normal, signature };
+  });
+  if (Array.from(edgeCounts.values()).some(n => n !== 2)) throw new Error('The mesh is not a closed solid. Packing requires a closed boundary.');
+  if (faces.some(f => f.normal.dot(f.center.clone().sub(center)) < tolerance)) {
+    throw new Error('The shape is flat or has no usable volume.');
+  }
+  allEdges.sort((a, b) => a - b);
+  const allEdgeDirections: Vector3[] = [];
+  for (const f of faces) for (let i = 0; i < f.points.length; i++) {
+    const edge = f.points[(i + 1) % f.points.length].clone().sub(f.points[i]).normalize();
+    if (!allEdgeDirections.some(old => Math.abs(old.dot(edge)) > 0.999999)) allEdgeDirections.push(edge);
+  }
+  const edgeDirections = selectRepresentativeEdgeDirections(allEdgeDirections, MAX_COLLISION_EDGE_DIRECTIONS);
+  const exactCollisionCost = vertices.length * (2 * faces.length + allEdgeDirections.length ** 2);
+  return {
+    source, vertices: source.vertices, faces, radius, tolerance, edgeDirections,
+    collisionMode: allEdgeDirections.length > MAX_COLLISION_EDGE_DIRECTIONS || exactCollisionCost > 250000
+      ? 'rapier'
+      : 'sat',
+    characteristicLength: allEdges[Math.floor(allEdges.length / 2)], sizeFactor: 1,
+  };
+}
+
+export function countDistinctSharedVertices(
+  prototype: PackingPrototype, candidate: Pose, poses: Pose[], connected: number[], tolerance: number,
+): number {
+  const cell = Math.max(tolerance * 4, 1e-7);
+  const key = (x: number, y: number, z: number) => `${Math.round(x / cell)},${Math.round(y / cell)},${Math.round(z / cell)}`;
+  const occupied = new Map<string, Vector3[]>();
+  for (const i of connected) for (let j = 0; j < prototype.vertices.length; j += 3) {
+    const p = new Vector3().fromArray(prototype.vertices, j).applyQuaternion(poses[i].rotation).add(poses[i].position);
+    const k = key(p.x, p.y, p.z);
+    const bucket = occupied.get(k) ?? [];
+    bucket.push(p);
+    occupied.set(k, bucket);
+  }
+  let shared = 0;
+  for (let j = 0; j < prototype.vertices.length; j += 3) {
+    const p = new Vector3().fromArray(prototype.vertices, j).applyQuaternion(candidate.rotation).add(candidate.position);
+    let found = false;
+    for (let x = -1; x <= 1 && !found; x++) for (let y = -1; y <= 1 && !found; y++) for (let z = -1; z <= 1 && !found; z++) {
+      const k = key(p.x + x * cell, p.y + y * cell, p.z + z * cell);
+      if (occupied.get(k)?.some(q => q.distanceToSquared(p) <= cell * cell)) found = true;
+    }
+    if (found) shared++;
+  }
+  return shared;
+}
+
+/** Exact polygon congruence, not just equal side count. Opposite winding joins outward faces. */
+export function* faceMatches(
+  moving: PackingFace, fixed: PackingFace, fixedPose: Pose, tolerance: number,
+): Generator<Pose> {
+  if (moving.signature !== fixed.signature) return;
+  const n = moving.points.length;
+  const sourceX = moving.points[1].clone().sub(moving.points[0]).normalize();
+  const sourceFrame = new Matrix4().makeBasis(sourceX, new Vector3().crossVectors(moving.normal, sourceX), moving.normal);
+  for (let offset = 0; offset < n; offset++) {
+    const a = fixed.points[offset];
+    const b = fixed.points[(offset + n - 1) % n];
+    const targetNormal = fixed.normal.clone().negate();
+    const targetX = b.clone().sub(a).normalize();
+    const targetFrame = new Matrix4().makeBasis(targetX, new Vector3().crossVectors(targetNormal, targetX), targetNormal);
+    const localRotation = new Quaternion().setFromRotationMatrix(targetFrame.multiply(sourceFrame.clone().transpose())).normalize();
+    const localPosition = fixed.center.clone().sub(moving.center.clone().applyQuaternion(localRotation));
+    const matches = moving.points.every((p, j) =>
+      p.clone().applyQuaternion(localRotation).add(localPosition)
+        .distanceTo(fixed.points[(offset - j + n) % n]) < tolerance * 4);
+    if (!matches) continue;
+    yield {
+      position: localPosition.applyQuaternion(fixedPose.rotation).add(fixedPose.position),
+      rotation: fixedPose.rotation.clone().multiply(localRotation).normalize(),
+    };
+  }
+}
+
+/** Equal nearest-neighbour distance in both patterns. Origin is always first. */
+export function scaffoldPoses(count: number, radius: number, pattern: 'cubic' | 'fcc'): Pose[] {
+  const sites: Vector3[] = [];
+  const extent = Math.ceil(Math.cbrt(count)) + 1;
+  const step = radius * 2.8 / (pattern === 'fcc' ? Math.SQRT2 : 1);
+  for (let x = -extent; x <= extent; x++) for (let y = -extent; y <= extent; y++) for (let z = -extent; z <= extent; z++) {
+    if (pattern === 'fcc' && Math.abs(x + y + z) % 2 !== 0) continue;
+    sites.push(new Vector3(x * step, y * step, z * step));
+  }
+  sites.sort((a, b) => a.lengthSq() - b.lengthSq() || a.x - b.x || a.y - b.y || a.z - b.z);
+  return sites.slice(0, count).map(position => ({ position, rotation: new Quaternion() }));
+}
+
+=== END FILE: artifacts/awl-suite/src/pages/surface-editor/packing/geometry.ts ===
+
+=== FILE: artifacts/awl-suite/src/pages/surface-editor/packing/limits.ts | 38 bytes | SHA-256 1f33db3fee98e882958734b33de77693edb830403eecb69bff68c2bfccaa95d2 ===
+export const MAX_PACKING_BODIES = 64;
+
+=== END FILE: artifacts/awl-suite/src/pages/surface-editor/packing/limits.ts ===
+
+=== FILE: artifacts/awl-suite/src/pages/surface-editor/packing/mixedAssembly.ts | 2024 bytes | SHA-256 6eb102933bb6ef91d8a87ccbc260015fcb4b1dab169ebcdf471a70c29f3618ae ===
+import { Vector3 } from 'three';
+import { buildRenderDataFromMesh, type PolyhedronRenderData } from '../polyhedronAdapter';
+import type { MixedPackingSnapshot } from './multiSearch';
+
+export function mixedPackingRenderData(
+  bodySources: PolyhedronRenderData[],
+  snapshot: MixedPackingSnapshot,
+  activeRecipe: string,
+): PolyhedronRenderData {
+  if (bodySources.length !== snapshot.poses.length) {
+    throw new Error('The mixed packing snapshot no longer matches its selected solids.');
+  }
+  const meanSize = snapshot.bodyScales.reduce((sum, factor) => sum + factor, 0)
+    / Math.max(1, snapshot.bodyScales.length);
+  const scale = 1.35 * meanSize / Math.max(snapshot.viewRadius, 1e-6);
+  const vertices: number[][] = [];
+  const faces: number[][] = [];
+  const stages: number[] = [];
+  const stageLabels: string[] = [];
+  snapshot.poses.forEach((pose, body) => {
+    const source = bodySources[body];
+    const offset = vertices.length;
+    const factor = snapshot.bodyScales[body] ?? 1;
+    for (let index = 0; index < source.vertices.length; index += 3) {
+      const point = new Vector3(
+        source.vertices[index] * snapshot.stretch.x * factor,
+        source.vertices[index + 1] * snapshot.stretch.y * factor,
+        source.vertices[index + 2] * snapshot.stretch.z * factor,
+      ).applyQuaternion(pose.rotation).add(pose.position).multiplyScalar(scale);
+      vertices.push([point.x, point.y, point.z]);
+    }
+    source.faces.forEach(face => {
+      faces.push(face.map(vertex => vertex + offset));
+      stages.push(Math.min(255, body));
+    });
+    stageLabels[body] = `${source.name} · ${source.recipe}`;
+  });
+  const result = buildRenderDataFromMesh({
+    recipe: activeRecipe.replace(/\s+/g, ''),
+    name: `Mixed-shape fuzzy packing · ${snapshot.poses.length} bodies`,
+    vertices,
+    faces,
+    faceBirthStages: Uint8Array.from(stages),
+    conwayStageLabels: stageLabels,
+    cellCount: snapshot.poses.length,
+    isCellAssembly: true,
+  });
+  result.stretchBaked = true;
+  return result;
+}
+
+=== END FILE: artifacts/awl-suite/src/pages/surface-editor/packing/mixedAssembly.ts ===
+
+=== FILE: artifacts/awl-suite/src/pages/surface-editor/packing/multiGeometry.test.ts | 1291 bytes | SHA-256 bd6ed53eae453880623dbaee229e146bceb9c58becc91084f18eb411c00d7d0a ===
+import assert from 'node:assert/strict';
+import { buildPolyhedronRenderData } from '../polyhedronAdapter';
+import { buildMixedPackingBodies } from './multiGeometry';
+
+async function run() {
+  const cube = buildPolyhedronRenderData('C');
+  const generatedSdf = { ...cube, recipe: 'sdf:test-01', name: 'SDF TEST_01' };
+  const resolved = await buildMixedPackingBodies(
+    [{ recipe: generatedSdf.recipe, label: generatedSdf.name, count: 1 }],
+    { x: 1, y: 1, z: 1 },
+    [],
+    true,
+    recipe => recipe === generatedSdf.recipe ? generatedSdf : undefined,
+  );
+  assert.equal(resolved.sources[0].recipe, 'sdf:test-01');
+  assert.equal(resolved.prototypes.length, 1);
+
+  const regular = await buildMixedPackingBodies(
+    [{ recipe: 'C', label: 'Cube', count: 1 }],
+    { x: 1, y: 1, z: 1 },
+    [],
+    true,
+  );
+  assert.equal(regular.sources[0].recipe, 'C');
+  assert.equal(regular.prototypes.length, 1);
+
+  await assert.rejects(
+    buildMixedPackingBodies(
+      [{ recipe: 'sdf:missing', label: 'Missing SDF', count: 1 }],
+      { x: 1, y: 1, z: 1 },
+      [],
+      true,
+    ),
+    /generated SDF mesh is no longer available/,
+  );
+
+  console.log('PASS Scatter & Attract resolves cached SDF meshes, keeps regular recipes, and reports missing SDF meshes clearly.');
+}
+
+void run();
+
+=== END FILE: artifacts/awl-suite/src/pages/surface-editor/packing/multiGeometry.test.ts ===
+
+=== FILE: artifacts/awl-suite/src/pages/surface-editor/packing/multiGeometry.ts | 6026 bytes | SHA-256 92d2da3960b354cf970c9ed53f9da4f237e649954ae0b498c4449364ef0234a4 ===
+import type { StagedPolyhedron } from '../objectSelection';
+import type { PolyhedronRenderData } from '../polyhedronAdapter';
+import { preparePrototype, scaffoldPoses, type PackingPrototype } from './geometry';
+import { MAX_PACKING_BODIES } from './limits';
+
+const MAX_PACKING_VERTICES = 12_000;
+const MAX_PACKING_FACES = 12_000;
+
+export interface MixedPackingBodies {
+  selection: StagedPolyhedron[];
+  sources: PolyhedronRenderData[];
+  prototypes: PackingPrototype[];
+  bodyScales: number[];
+  total: number;
+}
+
+export interface ShapeStretch {
+  x: number;
+  y: number;
+  z: number;
+}
+
+export type PackingSourceResolver = (recipe: string) => PolyhedronRenderData | undefined;
+
+function stretchRenderData(source: PolyhedronRenderData, stretch: ShapeStretch): PolyhedronRenderData {
+  const scaleTriples = (values: Float32Array) => {
+    const scaled = Float32Array.from(values);
+    for (let index = 0; index < scaled.length; index += 3) {
+      scaled[index] *= stretch.x;
+      scaled[index + 1] *= stretch.y;
+      scaled[index + 2] *= stretch.z;
+    }
+    return scaled;
+  };
+  return {
+    ...source,
+    vertices: scaleTriples(source.vertices),
+    fillPositions: scaleTriples(source.fillPositions),
+    edgePositions: scaleTriples(source.edgePositions),
+  };
+}
+
+export async function buildMixedPackingBodies(
+  selection: StagedPolyhedron[],
+  stretch: ShapeStretch = { x: 1, y: 1, z: 1 },
+  bodyScales: number[] = [],
+  allowSingleBody = false,
+  resolveSource?: PackingSourceResolver,
+): Promise<MixedPackingBodies> {
+  const normalized = selection.flatMap(item => {
+    if (!item || typeof item.recipe !== 'string' || !item.recipe.trim()) return [];
+    if (!Number.isFinite(item.count) || typeof item.label !== 'string') {
+      throw new Error('The staged object selection contains an invalid quantity or label. Reopen Choose objects and apply it again.');
+    }
+    return [{
+      recipe: item.recipe.replace(/\s+/g, ''),
+      label: item.label.slice(0, 120),
+      count: Math.max(1, Math.min(200, Math.round(item.count))),
+    }];
+  });
+  if (![stretch.x, stretch.y, stretch.z].every(value => Number.isFinite(value) && Math.abs(value) > 1e-4)) {
+    throw new Error('Stretch settings must be finite and non-zero before packing.');
+  }
+  if (!normalized.length) throw new Error('Choose at least one solid in the object picker first.');
+
+  const total = normalized.reduce((sum, item) => sum + item.count, 0);
+  if (total < (allowSingleBody ? 1 : 2)) {
+    throw new Error(allowSingleBody
+      ? 'Choose at least one object to start Scatter & Attract.'
+      : 'Fuzzy packing needs at least two selected objects.');
+  }
+  if (total > MAX_PACKING_BODIES) {
+    throw new Error(`This selection contains ${total} objects. Multi-shape fuzzy packing currently allows up to ${MAX_PACKING_BODIES}; reduce the quantities in Choose objects.`);
+  }
+
+  const { buildPolyhedronRenderData } = await import('../polyhedronAdapter');
+  const uniqueSources = new Map<string, PolyhedronRenderData>();
+  const uniquePrototypes = new Map<string, PackingPrototype>();
+  const expandedSources: PolyhedronRenderData[] = [];
+  const expandedPrototypes: PackingPrototype[] = [];
+  const expandedScales: number[] = [];
+  let expandedVertices = 0;
+  let expandedFaces = 0;
+
+  for (const item of normalized) {
+    let baseSource = uniqueSources.get(item.recipe);
+    if (!baseSource) {
+      try {
+        baseSource = resolveSource?.(item.recipe);
+        if (!baseSource && item.recipe.startsWith('sdf:')) {
+          throw new Error('This generated SDF mesh is no longer available in this session. Load the saved shape onto Stage again, then retry.');
+        }
+        baseSource ??= buildPolyhedronRenderData(item.recipe);
+      } catch (error) {
+        throw new Error(`Could not build ${item.label} (${item.recipe}): ${error instanceof Error ? error.message : String(error)}`);
+      }
+      uniqueSources.set(item.recipe, baseSource);
+    }
+    expandedVertices += baseSource.vertexCount * item.count;
+    expandedFaces += baseSource.faceCount * item.count;
+    if (expandedVertices > MAX_PACKING_VERTICES || expandedFaces > MAX_PACKING_FACES) {
+      throw new Error(`This object set exceeds the safe geometry budget (${MAX_PACKING_VERTICES} vertices / ${MAX_PACKING_FACES} faces). Reduce the counts or choose simpler solids.`);
+    }
+    for (let copy = 0; copy < item.count; copy++) {
+      const bodyIndex = expandedSources.length;
+      const factor = Number.isFinite(bodyScales[bodyIndex]) ? Math.max(0.01, Math.min(16, bodyScales[bodyIndex])) : 1;
+      const cacheKey = `${item.recipe}|${factor.toFixed(4)}`;
+      let prototype = uniquePrototypes.get(cacheKey);
+      if (!prototype) {
+        try {
+          prototype = preparePrototype(stretchRenderData(baseSource, {
+            x: stretch.x * factor, y: stretch.y * factor, z: stretch.z * factor,
+          }));
+          prototype.sizeFactor = factor;
+          uniquePrototypes.set(cacheKey, prototype);
+        } catch (error) {
+          throw new Error(`${item.label} (${item.recipe}) cannot be packed safely: ${error instanceof Error ? error.message : String(error)}`);
+        }
+      }
+      expandedSources.push(baseSource);
+      expandedPrototypes.push(prototype);
+      expandedScales.push(factor);
+    }
+  }
+
+  return {
+    selection: normalized,
+    sources: expandedSources,
+    prototypes: expandedPrototypes,
+    bodyScales: expandedScales,
+    total,
+  };
+}
+
+export function mixedScaffoldPoses(
+  prototypes: PackingPrototype[],
+  pattern: 'cubic' | 'fcc',
+  signedPenetrationPercent: number,
+) {
+  const largestRadius = Math.max(...prototypes.map(prototype => prototype.radius));
+  const largestClearance = prototypes.length > 1
+    ? Math.max(...prototypes.map(a => Math.max(...prototypes.map(b =>
+      signedPenetrationPercent < 0
+        ? Math.abs(signedPenetrationPercent) * Math.min(a.radius, b.radius) * 2 / 100
+        : 0,
+    ))))
+    : 0;
+  return scaffoldPoses(prototypes.length, largestRadius + largestClearance / 2.8, pattern);
+}
+
+=== END FILE: artifacts/awl-suite/src/pages/surface-editor/packing/multiGeometry.ts ===
+
+=== FILE: artifacts/awl-suite/src/pages/surface-editor/packing/multiNearbyPlacement.ts | 3274 bytes | SHA-256 c4526c8ab824127133682039def41092b6fa1f5027edb529b0f222cf08da49a0 ===
+import { Quaternion, Vector3 } from 'three';
+import type { PackingCollisionWorld } from './collision';
+import { clonePose, type PackingPrototype, type Pose } from './geometry';
+
+export async function nearbyMixedPlacement(
+  moving: PackingPrototype,
+  world: PackingCollisionWorld,
+  prototypes: PackingPrototype[],
+  poses: Pose[],
+  connected: Set<number>,
+  body: number,
+  signedPenetrationPercent: number,
+  signal: AbortSignal,
+): Promise<Pose | undefined> {
+  const center = Array.from(connected).reduce((sum, index) =>
+    sum.add(poses[index].position), new Vector3()).multiplyScalar(1 / connected.size);
+  const clusterExtent = Math.max(...Array.from(connected, index =>
+    poses[index].position.distanceTo(center) + prototypes[index].radius));
+  const maxClearance = Math.max(...Array.from(connected, index =>
+    signedPenetrationPercent < 0
+      ? Math.abs(signedPenetrationPercent) * Math.min(moving.radius, prototypes[index].radius) * 2 / 100
+      : 0));
+  const extent = clusterExtent + moving.radius * 2 + maxClearance + moving.tolerance * 16;
+  let best: Pose | undefined;
+  let bestDistance = Infinity;
+  let lastYield = performance.now();
+  const directions = 64;
+  const step = Math.max(moving.radius * 0.18, moving.tolerance * 16, 0.02);
+
+  for (let index = 0; index < directions && !signal.aborted; index++) {
+    const z = 1 - 2 * ((index + 0.5) / directions);
+    const angle = index * Math.PI * (3 - Math.sqrt(5));
+    const direction = new Vector3(
+      Math.cos(angle) * Math.sqrt(1 - z * z),
+      z,
+      Math.sin(angle) * Math.sqrt(1 - z * z),
+    );
+    const pose: Pose = {
+      position: center.clone().addScaledVector(direction, extent),
+      rotation: new Quaternion().setFromAxisAngle(direction, angle),
+    };
+    world.setPose(body, pose);
+    let outside = extent;
+    let inside: number | undefined;
+    for (let distance = extent - step; distance >= 0; distance -= step) {
+      if (signal.aborted) return undefined;
+      pose.position.copy(center).addScaledVector(direction, distance);
+      world.setPose(body, pose);
+      if (world.overlapsMixed(body, signedPenetrationPercent, connected)) {
+        inside = distance;
+        break;
+      }
+      outside = distance;
+      if (performance.now() - lastYield > 8) {
+        await new Promise<void>(resolve => setTimeout(resolve, 0));
+        lastYield = performance.now();
+      }
+    }
+    if (inside !== undefined) {
+      let blocked = inside;
+      for (let iteration = 0; iteration < 18; iteration++) {
+        const middle = (outside + blocked) / 2;
+        pose.position.copy(center).addScaledVector(direction, middle);
+        world.setPose(body, pose);
+        if (world.overlapsMixed(body, signedPenetrationPercent, connected)) blocked = middle;
+        else outside = middle;
+      }
+    }
+    pose.position.copy(center).addScaledVector(direction, outside);
+    world.setPose(body, pose);
+    if (!world.overlapsMixed(body, signedPenetrationPercent, connected) && outside < bestDistance) {
+      best = clonePose(pose);
+      bestDistance = outside;
+    }
+    if (performance.now() - lastYield > 8) {
+      await new Promise<void>(resolve => setTimeout(resolve, 0));
+      lastYield = performance.now();
+    }
+  }
+  return signal.aborted ? undefined : best;
+}
+
+=== END FILE: artifacts/awl-suite/src/pages/surface-editor/packing/multiNearbyPlacement.ts ===
+
+=== FILE: artifacts/awl-suite/src/pages/surface-editor/packing/multiSaved.ts | 6001 bytes | SHA-256 1c004b634bfaa48f0af18261b21cdb1291ad1997ed134f7cef8e7a2d6d3dd308 ===
+import { Quaternion, Vector3 } from 'three';
+import type { StagedPolyhedron } from '../objectSelection';
+import type { PackingBond, Pose } from './geometry';
+import type { PackingStats } from './search';
+import type { MixedPackingSnapshot } from './multiSearch';
+import type { ShapeStretch } from './multiGeometry';
+import { MAX_PACKING_BODIES } from './limits';
+
+const STORAGE_KEY = 'surface-studio-saved-mixed-packings-v1';
+const MAX_SAVED = 30;
+
+export interface SavedMixedPacking {
+  id: string;
+  name: string;
+  createdAt: number;
+  selection: StagedPolyhedron[];
+  stretch: ShapeStretch;
+  scaffold: 'cubic' | 'fcc';
+  magnetism: boolean;
+  signedPenetrationPercent: number;
+  requireFullFaces: boolean;
+  bodyRecipes: string[];
+  snapshot: {
+    poses: Array<{
+      position: [number, number, number];
+      rotation: [number, number, number, number];
+    }>;
+      bodyScales: number[];
+      stretch: ShapeStretch;
+    bonds: PackingBond[];
+    stats: PackingStats;
+    viewRadius: number;
+  };
+}
+
+function isFiniteTuple(value: unknown, length: number): value is number[] {
+  return Array.isArray(value) && value.length === length
+    && value.every(item => typeof item === 'number' && Number.isFinite(item));
+}
+
+function isSavedMixedPacking(value: unknown): value is SavedMixedPacking {
+  if (!value || typeof value !== 'object') return false;
+  const item = value as Partial<SavedMixedPacking>;
+  const snapshot = item.snapshot;
+  if (
+    typeof item.id !== 'string' || typeof item.name !== 'string'
+    || typeof item.createdAt !== 'number' || !Number.isFinite(item.createdAt)
+    || !Array.isArray(item.selection) || !item.selection.length
+    || item.selection.some(entry => !entry || typeof entry.recipe !== 'string'
+      || typeof entry.label !== 'string' || !Number.isInteger(entry.count) || entry.count < 1 || entry.count > 200)
+    || !item.stretch
+    || ![item.stretch.x, item.stretch.y, item.stretch.z].every(value => typeof value === 'number' && Number.isFinite(value))
+    || (item.scaffold !== 'cubic' && item.scaffold !== 'fcc')
+    || typeof item.magnetism !== 'boolean'
+    || typeof item.signedPenetrationPercent !== 'number' || !Number.isFinite(item.signedPenetrationPercent)
+    || item.signedPenetrationPercent < -400 || item.signedPenetrationPercent > 100
+    || typeof item.requireFullFaces !== 'boolean'
+    || !Array.isArray(item.bodyRecipes) || item.bodyRecipes.some(recipe => typeof recipe !== 'string') || !snapshot
+    || !Array.isArray(snapshot.poses) || snapshot.poses.length < 2 || snapshot.poses.length > MAX_PACKING_BODIES
+    || snapshot.poses.length !== item.bodyRecipes.length
+    || !Array.isArray(snapshot.bodyScales) || snapshot.bodyScales.length !== snapshot.poses.length
+    || !snapshot.bodyScales.every(scale => typeof scale === 'number' && Number.isFinite(scale) && scale > 0)
+    || !snapshot.stretch
+    || ![snapshot.stretch.x, snapshot.stretch.y, snapshot.stretch.z].every(value => typeof value === 'number' && Number.isFinite(value))
+    || item.selection.reduce((sum, entry) => sum + entry.count, 0) !== snapshot.poses.length
+    || !snapshot.bonds || !Array.isArray(snapshot.bonds)
+    || !snapshot.stats || !Number.isFinite(snapshot.stats.total)
+    || typeof snapshot.stats.status !== 'string'
+    || typeof snapshot.viewRadius !== 'number' || !Number.isFinite(snapshot.viewRadius)
+  ) return false;
+  if (!snapshot.poses.every(pose => isFiniteTuple(pose.position, 3) && isFiniteTuple(pose.rotation, 4))) return false;
+  return snapshot.bonds.every(bond => Number.isInteger(bond.a) && Number.isInteger(bond.b)
+    && bond.a >= 0 && bond.a < snapshot.poses.length
+    && bond.b >= 0 && bond.b < snapshot.poses.length
+    && Number.isInteger(bond.faceA) && Number.isInteger(bond.faceB));
+}
+
+export function readSavedMixedPackings(): SavedMixedPacking[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const parsed: unknown = JSON.parse(window.localStorage.getItem(STORAGE_KEY) || '[]');
+    if (!Array.isArray(parsed)) return [];
+    const migrated = parsed.map(value => {
+      if (!value || typeof value !== 'object') return value;
+      const item = value as Partial<SavedMixedPacking>;
+      const snapshot = item.snapshot as SavedMixedPacking['snapshot'] | undefined;
+      if (!snapshot || !Array.isArray(snapshot.poses)) return value;
+      if (!Array.isArray(snapshot.bodyScales)) snapshot.bodyScales = Array(snapshot.poses.length).fill(1);
+      if (!snapshot.stretch && item.stretch) snapshot.stretch = { ...item.stretch };
+      return value;
+    });
+    return migrated.filter(isSavedMixedPacking).slice(0, MAX_SAVED);
+  } catch {
+    return [];
+  }
+}
+
+export function writeSavedMixedPackings(packings: SavedMixedPacking[]): void {
+  if (typeof window === 'undefined') throw new Error('Mixed packings can only be saved in a browser.');
+  window.localStorage.setItem(STORAGE_KEY, JSON.stringify(packings.slice(0, MAX_SAVED)));
+}
+
+export function serializeMixedSnapshot(snapshot: MixedPackingSnapshot): SavedMixedPacking['snapshot'] {
+  return {
+    poses: snapshot.poses.map(pose => ({
+      position: [pose.position.x, pose.position.y, pose.position.z],
+      rotation: [pose.rotation.x, pose.rotation.y, pose.rotation.z, pose.rotation.w],
+    })),
+    bodyScales: [...snapshot.bodyScales],
+    stretch: { ...snapshot.stretch },
+    bonds: snapshot.bonds.map(bond => ({ ...bond })),
+    stats: { ...snapshot.stats },
+    viewRadius: snapshot.viewRadius,
+  };
+}
+
+export function restoreMixedSnapshot(
+  bodyRecipes: string[],
+  saved: SavedMixedPacking['snapshot'],
+): MixedPackingSnapshot {
+  const poses: Pose[] = saved.poses.map(pose => ({
+    position: new Vector3(...pose.position),
+    rotation: new Quaternion(...pose.rotation).normalize(),
+  }));
+  return {
+    poses,
+    bodyRecipes: [...bodyRecipes],
+    bodyScales: [...saved.bodyScales],
+    stretch: { ...saved.stretch },
+    bonds: saved.bonds.map(bond => ({ ...bond })),
+    stats: { ...saved.stats },
+    viewRadius: saved.viewRadius,
+  };
+}
+
+=== END FILE: artifacts/awl-suite/src/pages/surface-editor/packing/multiSaved.ts ===
+
+=== FILE: artifacts/awl-suite/src/pages/surface-editor/packing/multiSearch.ts | 13773 bytes | SHA-256 27c19541a7cccabb2465a52d22d44d5720828e987da37e0ab840ade21c171e58 ===
+import { Vector3 } from 'three';
+import { PackingCollisionWorld } from './collision';
+import { cornerMatches, faceMatches, clonePose, type PackingBond, type PackingPrototype, type Pose } from './geometry';
+import { nearbyMixedPlacement } from './multiNearbyPlacement';
+import { MAX_PACKING_BODIES } from './limits';
+import { mixedScaffoldPoses } from './multiGeometry';
+import type { PackingStats } from './search';
+
+export interface MixedPackingSnapshot {
+  poses: Pose[];
+  bodyRecipes: string[];
+  bodyScales: number[];
+  stretch: { x: number; y: number; z: number };
+  bonds: PackingBond[];
+  stats: PackingStats;
+  viewRadius: number;
+}
+
+export interface MixedPackingOptions {
+  scaffold: 'cubic' | 'fcc';
+  magnetism: boolean;
+  signedPenetrationPercent: number;
+  requireFullFaces: boolean;
+  stretch?: { x: number; y: number; z: number };
+  signal: AbortSignal;
+  onUpdate: (snapshot: MixedPackingSnapshot) => void;
+  delayMs?: number;
+}
+
+const yieldToBrowser = () => new Promise<void>(resolve => setTimeout(resolve, 0));
+
+function countSharedVertices(
+  prototypes: PackingPrototype[],
+  candidatePrototype: PackingPrototype,
+  candidate: Pose,
+  poses: Pose[],
+  connected: Set<number>,
+): number {
+  const tolerance = Math.max(
+    candidatePrototype.tolerance * 4,
+    ...Array.from(connected, body => prototypes[body].tolerance * 4),
+    1e-7,
+  );
+  const cell = tolerance;
+  const key = (x: number, y: number, z: number) =>
+    `${Math.round(x / cell)},${Math.round(y / cell)},${Math.round(z / cell)}`;
+  const occupied = new Map<string, Vector3[]>();
+  for (const body of Array.from(connected)) {
+    const prototype = prototypes[body];
+    for (let index = 0; index < prototype.vertices.length; index += 3) {
+      const point = new Vector3().fromArray(prototype.vertices, index)
+        .applyQuaternion(poses[body].rotation).add(poses[body].position);
+      const bucket = occupied.get(key(point.x, point.y, point.z)) ?? [];
+      bucket.push(point);
+      occupied.set(key(point.x, point.y, point.z), bucket);
+    }
+  }
+  let shared = 0;
+  for (let index = 0; index < candidatePrototype.vertices.length; index += 3) {
+    const point = new Vector3().fromArray(candidatePrototype.vertices, index)
+      .applyQuaternion(candidate.rotation).add(candidate.position);
+    let found = false;
+    for (let x = -1; x <= 1 && !found; x++) for (let y = -1; y <= 1 && !found; y++) for (let z = -1; z <= 1 && !found; z++) {
+      const bucket = occupied.get(key(point.x + x * cell, point.y + y * cell, point.z + z * cell));
+      if (bucket?.some(other => other.distanceToSquared(point) <= cell * cell)) found = true;
+    }
+    if (found) shared++;
+  }
+  return shared;
+}
+
+function snapshot(
+  poses: Pose[],
+  prototypes: PackingPrototype[],
+  bonds: PackingBond[],
+  stats: PackingStats,
+  stretch: { x: number; y: number; z: number },
+): MixedPackingSnapshot {
+  return {
+    poses: poses.map(clonePose),
+    bodyRecipes: prototypes.map(prototype => prototype.source.recipe),
+    bodyScales: prototypes.map(prototype => prototype.sizeFactor ?? 1),
+    stretch: { ...stretch },
+    bonds: bonds.map(bond => ({ ...bond })),
+    stats: { ...stats },
+    viewRadius: Math.max(...poses.map((pose, index) =>
+      pose.position.length() + prototypes[index].radius)),
+  };
+}
+
+/** Collision-aware face growth where every body may have a different convex solid. */
+export async function runMixedPacking(
+  prototypes: PackingPrototype[],
+  options: MixedPackingOptions,
+): Promise<MixedPackingSnapshot> {
+  const count = prototypes.length;
+  if (count < 2 || count > MAX_PACKING_BODIES) {
+    throw new Error(`Choose between 2 and ${MAX_PACKING_BODIES} total bodies for this packing run.`);
+  }
+  const poses = mixedScaffoldPoses(prototypes, options.scaffold, options.signedPenetrationPercent);
+  const bonds: PackingBond[] = [];
+  const stats: PackingStats = {
+    placed: 1, total: count, bonds: 0, tried: 0, rejected: 0,
+    status: 'Preparing mixed-shape Rapier collision bodies…',
+  };
+  const createSnapshot = () => snapshot(poses, prototypes, bonds, stats, options.stretch ?? { x: 1, y: 1, z: 1 });
+  const publish = () => options.onUpdate(createSnapshot());
+  if (options.signal.aborted) {
+    stats.status = 'Stopped before packing started';
+    return createSnapshot();
+  }
+
+  const world = await PackingCollisionWorld.create(prototypes, poses);
+  try {
+    if (options.signal.aborted) {
+      stats.status = 'Stopped';
+      return createSnapshot();
+    }
+    const connected = new Set([0]);
+    const usedFaces = new Set<string>();
+    const parkGhosts = (members: Set<number>) => {
+      const center = Array.from(members).reduce(
+        (sum, body) => sum.add(poses[body].position), new Vector3(),
+      ).multiplyScalar(1 / members.size);
+      const blockers = new Set(members);
+      for (let ghost = 0; ghost < count; ghost++) {
+        if (members.has(ghost)) continue;
+        const original = clonePose(poses[ghost]);
+        if (world.overlapsMixed(ghost, options.signedPenetrationPercent, blockers)) {
+          const direction = original.position.clone().sub(center);
+          if (direction.lengthSq() < 1e-10) {
+            const z = 1 - 2 * ((ghost + 0.5) / count);
+            const angle = ghost * Math.PI * (3 - Math.sqrt(5));
+            direction.set(Math.cos(angle) * Math.sqrt(1 - z * z), z, Math.sin(angle) * Math.sqrt(1 - z * z));
+          } else direction.normalize();
+          const step = Math.max(prototypes[ghost].radius * 0.45, 0.04);
+          let found = false;
+          for (let attempt = 1; attempt <= 64 && !found; attempt++) {
+            const moved = clonePose(original);
+            moved.position.addScaledVector(direction, step * attempt);
+            world.setPose(ghost, moved);
+            found = !world.overlapsMixed(ghost, options.signedPenetrationPercent, blockers);
+          }
+          if (!found) {
+            const outerRadius = Math.max(...Array.from(blockers, body =>
+              poses[body].position.distanceTo(center) + prototypes[body].radius));
+            const moved = clonePose(original);
+            moved.position.copy(center).addScaledVector(direction, outerRadius + prototypes[ghost].radius * 2 + step);
+            world.setPose(ghost, moved);
+          }
+        }
+        // Ghosts are parked visibly but do not block candidate matching.
+      }
+    };
+
+    stats.status = options.magnetism
+      ? 'Scaffold ready · matching compatible faces…'
+      : `Scaffold only · all ${count} bodies positioned; magnetic matching off`;
+    if (!options.magnetism) stats.placed = count;
+    publish();
+    if (!options.magnetism) return createSnapshot();
+    await yieldToBrowser();
+
+    for (let pass = 0; pass < 2 && !options.signal.aborted; pass++) {
+      let passProgress = false;
+      for (let body = 1; body < count && !options.signal.aborted; body++) {
+        if (connected.has(body)) continue;
+        const movingPrototype = prototypes[body];
+        const original = clonePose(poses[body]);
+        const targets = Array.from(connected).flatMap(fixedBody => {
+          const fixedPrototype = prototypes[fixedBody];
+          return fixedPrototype.faces
+            .filter(face => !usedFaces.has(`${fixedBody}:${face.index}`))
+            .map(face => ({
+              body: fixedBody,
+              face,
+              score: face.center.clone().applyQuaternion(poses[fixedBody].rotation)
+                .add(poses[fixedBody].position).lengthSq(),
+            }));
+        }).sort((a, b) => a.score - b.score);
+        let accepted: {
+          pose: Pose; bond: PackingBond; sharedVertices: number; compactness: number;
+        } | undefined;
+        let attempts = 0;
+        const targetFaceCount = targets.reduce((sum, target) => sum + target.face.points.length, 0);
+        const attemptLimit = Math.min(1800, Math.max(160, targetFaceCount * movingPrototype.faces.length));
+        const phases = options.requireFullFaces ? [true] : [true, false];
+        const phaseAttemptLimits = options.requireFullFaces
+          ? [attemptLimit]
+          : [Math.max(1, Math.floor(attemptLimit * 0.42)), attemptLimit];
+        let lastYield = performance.now();
+
+        search: for (let phaseIndex = 0; phaseIndex < phases.length; phaseIndex += 1) {
+          const fullFace = phases[phaseIndex];
+          const phaseStartAttempt = attempts;
+          const phaseLimit = phaseAttemptLimits[phaseIndex];
+          phaseSearch: for (const target of targets) {
+            const targetPrototype = prototypes[target.body];
+            for (const movingFace of movingPrototype.faces) {
+              if (attempts - phaseStartAttempt >= phaseLimit) break phaseSearch;
+              const candidates = fullFace
+                ? faceMatches(movingFace, target.face, poses[target.body],
+                  Math.max(movingPrototype.tolerance, targetPrototype.tolerance))
+                : cornerMatches(movingFace, target.face, poses[target.body]);
+              for (const aligned of Array.from(candidates)) {
+                if (attempts - phaseStartAttempt >= phaseLimit) break phaseSearch;
+                const pairOffset = options.signedPenetrationPercent
+                  * Math.min(movingPrototype.radius, targetPrototype.radius) * 2 / 100;
+                const offsets = pairOffset > 0
+                  ? [pairOffset, pairOffset * 0.75, pairOffset * 0.5, pairOffset * 0.25, 0]
+                  : [pairOffset];
+                for (const offset of offsets) {
+                  attempts++;
+                  stats.tried++;
+                  const candidate = clonePose(aligned);
+                  const normal = target.face.normal.clone().applyQuaternion(poses[target.body].rotation);
+                  candidate.position.addScaledVector(normal, -offset);
+                  world.setPose(body, candidate);
+                  if (world.overlapsMixed(body, options.signedPenetrationPercent, connected)) {
+                    stats.rejected++;
+                  } else {
+                    const sharedVertices = countSharedVertices(
+                      prototypes, movingPrototype, candidate, poses, connected,
+                    );
+                    const compactness = candidate.position.lengthSq();
+                    const fullFaceTieBreak = sharedVertices === accepted?.sharedVertices
+                      && fullFace && !accepted.bond.fullFace;
+                    if (!accepted || sharedVertices > accepted.sharedVertices
+                      || fullFaceTieBreak
+                      || (sharedVertices === accepted.sharedVertices
+                        && fullFace === accepted.bond.fullFace
+                        && compactness < accepted.compactness)) {
+                      accepted = {
+                        pose: clonePose(candidate),
+                        sharedVertices,
+                        compactness,
+                        bond: {
+                          a: target.body, b: body,
+                          faceA: target.face.index, faceB: movingFace.index,
+                          fullFace,
+                        },
+                      };
+                    }
+                  }
+                  if (performance.now() - lastYield > 8) {
+                    stats.status = `Testing ${fullFace ? 'full-face' : 'relaxed'} matches · ${connected.size} joined`;
+                    await yieldToBrowser();
+                    lastYield = performance.now();
+                    if (options.signal.aborted) break search;
+                  }
+                }
+              }
+            }
+          }
+          if (attempts >= attemptLimit) break;
+        }
+
+        if (!accepted && !options.requireFullFaces && !options.signal.aborted) {
+          stats.status = `Finding a fuzzy contact for ${movingPrototype.source.name} · ${connected.size} joined`;
+          const nearby = await nearbyMixedPlacement(
+            movingPrototype, world, prototypes, poses, connected, body,
+            options.signedPenetrationPercent, options.signal,
+          );
+          if (nearby) {
+            const nearest = Array.from(connected).sort((a, b) =>
+              poses[a].position.distanceToSquared(nearby.position)
+              - poses[b].position.distanceToSquared(nearby.position))[0];
+            accepted = {
+              pose: nearby, sharedVertices: 0, compactness: nearby.position.lengthSq(),
+              bond: { a: nearest, b: body, faceA: 0, faceB: 0, fullFace: false, nearbyContact: true },
+            };
+          }
+        }
+
+        if (accepted && !options.signal.aborted) {
+          world.setPose(body, accepted.pose);
+          connected.add(body);
+          bonds.push(accepted.bond);
+          if (accepted.bond.fullFace) {
+            usedFaces.add(`${accepted.bond.a}:${accepted.bond.faceA}`);
+            usedFaces.add(`${body}:${accepted.bond.faceB}`);
+          }
+          passProgress = true;
+        } else {
+          world.setPose(body, original);
+        }
+        parkGhosts(connected);
+        stats.placed = connected.size;
+        stats.bonds = bonds.length;
+        stats.status = `Joined ${connected.size} of ${count} · ${count - connected.size} movable ghosts`;
+        if (!options.signal.aborted) {
+          publish();
+          await new Promise<void>(resolve => setTimeout(resolve, options.delayMs ?? 80));
+        }
+      }
+      if (!passProgress) break;
+    }
+
+    stats.status = options.signal.aborted
+      ? `Stopped · ${stats.placed} joined; remaining bodies stay movable`
+      : stats.placed === count
+        ? `Finished · all ${count} mixed-shape bodies joined`
+        : `Search paused · ${stats.placed} joined; ${count - stats.placed} movable ghosts remain`;
+    if (!options.signal.aborted) publish();
+    return createSnapshot();
+  } finally {
+    world.free();
+  }
+}
+
+=== END FILE: artifacts/awl-suite/src/pages/surface-editor/packing/multiSearch.ts ===
+
+=== FILE: artifacts/awl-suite/src/pages/surface-editor/packing/nearbyPlacement.ts | 3045 bytes | SHA-256 1cc87ec096f653eac03f046f879a4e43a281ebac8d4d4e0c581c738c18cebbac ===
+import { Quaternion, Vector3 } from 'three';
+import type { PackingCollisionWorld } from './collision';
+import { clonePose, type PackingPrototype, type Pose } from './geometry';
+
+/** Bring a loose body inward from outside the cluster when exact magnetic attachments are blocked. */
+export async function nearbyPlacement(
+  prototype: PackingPrototype,
+  world: PackingCollisionWorld,
+  poses: Pose[],
+  connected: Set<number>,
+  body: number,
+  allowance: number,
+  signal: AbortSignal,
+): Promise<Pose | undefined> {
+  const center = Array.from(connected).reduce((sum, i) => sum.add(poses[i].position), new Vector3())
+    .multiplyScalar(1 / connected.size);
+  const extent = Math.max(...Array.from(connected, i => poses[i].position.distanceTo(center)))
+    + prototype.radius * 2 + Math.max(0, -allowance) + prototype.tolerance * 16;
+  let best: Pose | undefined;
+  let bestDistance = Infinity;
+  let lastYield = performance.now();
+  for (let directionIndex = 0; directionIndex < 48 && !signal.aborted; directionIndex++) {
+    const z = 1 - 2 * (directionIndex + 0.5) / 48;
+    const angle = directionIndex * Math.PI * (3 - Math.sqrt(5));
+    const direction = new Vector3(Math.cos(angle) * Math.sqrt(1 - z * z), z, Math.sin(angle) * Math.sqrt(1 - z * z));
+    const pose: Pose = {
+      position: center.clone().addScaledVector(direction, extent),
+      rotation: new Quaternion().setFromAxisAngle(direction, angle),
+    };
+    world.setPose(body, pose);
+    let outside = extent;
+    let inside: number | undefined;
+    // Find the first blocking surface from outside, rather than assuming a cluster has no cavities.
+    const step = prototype.radius * 0.2;
+    for (let distance = extent - step; distance >= 0; distance -= step) {
+      if (signal.aborted) return undefined;
+      pose.position.copy(center).addScaledVector(direction, distance);
+      world.setPose(body, pose);
+      if (world.overlaps(body, allowance, connected)) { inside = distance; break; }
+      outside = distance;
+      if (performance.now() - lastYield > 8) {
+        await new Promise<void>(resolve => setTimeout(resolve, 0));
+        lastYield = performance.now();
+      }
+    }
+    if (inside !== undefined) {
+      let blockedDistance: number = inside;
+      for (let iteration = 0; iteration < 22; iteration++) {
+        const middle: number = (outside + blockedDistance) / 2;
+        pose.position.copy(center).addScaledVector(direction, middle);
+        world.setPose(body, pose);
+        if (world.overlaps(body, allowance, connected)) blockedDistance = middle;
+        else outside = middle;
+      }
+    }
+    pose.position.copy(center).addScaledVector(direction, outside);
+    world.setPose(body, pose);
+    if (!world.overlaps(body, allowance, connected) && outside < bestDistance) {
+      best = clonePose(pose);
+      bestDistance = outside;
+    }
+    if (performance.now() - lastYield > 8) {
+      await new Promise<void>(resolve => setTimeout(resolve, 0));
+      lastYield = performance.now();
+    }
+  }
+  return signal.aborted ? undefined : best;
+}
+
+=== END FILE: artifacts/awl-suite/src/pages/surface-editor/packing/nearbyPlacement.ts ===
+
+=== FILE: artifacts/awl-suite/src/pages/surface-editor/packing/saved.ts | 4940 bytes | SHA-256 58bd016687f8165611d81f4e52ad7deb87bcd69e1500b91f7a71be7d36badef2 ===
+import { Quaternion, Vector3 } from 'three';
+import type { PackingBond, Pose } from './geometry';
+import type { PackingSnapshot, PackingStats } from './search';
+import { MAX_PACKING_BODIES } from './limits';
+
+const STORAGE_KEY = 'surface-studio-saved-packings-v1';
+const MAX_SAVED_PACKINGS = 50;
+
+export interface SavedPacking {
+  id: string;
+  name: string;
+  createdAt: number;
+  recipe: string;
+  sourceName: string;
+  count: number;
+  scaffold: 'cubic' | 'fcc';
+  magnetism: boolean;
+  signedPenetrationPercent: number;
+  requireFullFaces: boolean;
+  snapshot: {
+    poses: Array<{
+      position: [number, number, number];
+      rotation: [number, number, number, number];
+    }>;
+    bonds: PackingBond[];
+    stats: PackingStats;
+    viewRadius: number;
+  };
+}
+
+function finiteTuple(value: unknown, length: number): value is number[] {
+  return Array.isArray(value) && value.length === length
+    && value.every(entry => typeof entry === 'number' && Number.isFinite(entry));
+}
+
+function validStats(value: unknown): value is PackingStats {
+  if (!value || typeof value !== 'object') return false;
+  const stats = value as Partial<PackingStats>;
+  return ['placed', 'total', 'bonds', 'tried', 'rejected'].every(key =>
+    typeof stats[key as keyof PackingStats] === 'number'
+      && Number.isFinite(stats[key as keyof PackingStats]))
+    && typeof stats.status === 'string';
+}
+
+function validSavedPacking(value: unknown): value is SavedPacking {
+  if (!value || typeof value !== 'object') return false;
+  const item = value as Partial<SavedPacking>;
+  if (
+    typeof item.id !== 'string' || typeof item.name !== 'string'
+    || typeof item.createdAt !== 'number' || !Number.isFinite(item.createdAt)
+    || typeof item.recipe !== 'string' || typeof item.sourceName !== 'string'
+    || typeof item.count !== 'number' || !Number.isInteger(item.count)
+    || item.count < 2 || item.count > MAX_PACKING_BODIES
+    || (item.scaffold !== 'cubic' && item.scaffold !== 'fcc')
+    || typeof item.magnetism !== 'boolean'
+    || typeof item.signedPenetrationPercent !== 'number'
+    || !Number.isFinite(item.signedPenetrationPercent)
+    || typeof item.requireFullFaces !== 'boolean'
+  ) return false;
+
+  const snapshot = item.snapshot as Partial<PackingSnapshot> | undefined;
+  if (
+    !snapshot || !Array.isArray(snapshot.poses) || snapshot.poses.length !== item.count
+    || !Array.isArray(snapshot.bonds) || !validStats(snapshot.stats)
+    || typeof snapshot.viewRadius !== 'number' || !Number.isFinite(snapshot.viewRadius)
+  ) return false;
+  if (!snapshot.poses.every(pose =>
+    pose && finiteTuple((pose as { position?: unknown }).position, 3)
+    && finiteTuple((pose as { rotation?: unknown }).rotation, 4))) return false;
+  return snapshot.bonds.every(bond => {
+    const candidate = bond as PackingBond;
+    return Number.isInteger(candidate.a) && Number.isInteger(candidate.b)
+      && candidate.a >= 0 && candidate.a < item.count!
+      && candidate.b >= 0 && candidate.b < item.count!
+      && Number.isInteger(candidate.faceA) && Number.isInteger(candidate.faceB)
+      && candidate.faceA >= 0 && candidate.faceB >= 0
+      && (candidate.fullFace === undefined || typeof candidate.fullFace === 'boolean')
+      && (candidate.nearbyContact === undefined || typeof candidate.nearbyContact === 'boolean');
+  });
+}
+
+export function readSavedPackings(): SavedPacking[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter(validSavedPacking).slice(0, MAX_SAVED_PACKINGS)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+export function writeSavedPackings(packings: SavedPacking[]): void {
+  if (typeof window === 'undefined') throw new Error('Saved packings are only available in a browser.');
+  window.localStorage.setItem(STORAGE_KEY, JSON.stringify(packings.slice(0, MAX_SAVED_PACKINGS)));
+}
+
+function serializePose(pose: Pose): { position: [number, number, number]; rotation: [number, number, number, number] } {
+  return {
+    position: [pose.position.x, pose.position.y, pose.position.z],
+    rotation: [pose.rotation.x, pose.rotation.y, pose.rotation.z, pose.rotation.w],
+  };
+}
+
+export function serializePackingSnapshot(snapshot: PackingSnapshot): SavedPacking['snapshot'] {
+  return {
+    poses: snapshot.poses.map(serializePose),
+    bonds: snapshot.bonds.map(bond => ({ ...bond })),
+    stats: { ...snapshot.stats },
+    viewRadius: snapshot.viewRadius,
+  };
+}
+
+export function restorePackingSnapshot(snapshot: SavedPacking['snapshot']): PackingSnapshot {
+  return {
+    ...snapshot,
+    poses: snapshot.poses.map(pose => ({
+      position: new Vector3(...pose.position),
+      rotation: new Quaternion(...pose.rotation).normalize(),
+    })),
+    bonds: snapshot.bonds.map(bond => ({ ...bond })),
+    stats: { ...snapshot.stats },
+  };
+}
+
+=== END FILE: artifacts/awl-suite/src/pages/surface-editor/packing/saved.ts ===
+
+=== FILE: artifacts/awl-suite/src/pages/surface-editor/packing/search.ts | 11402 bytes | SHA-256 7ab1e60dd91f327eebaac95603b2aac379dfa05024bf967335637e5a2aacc127 ===
+import { PackingCollisionWorld } from './collision';
+import { clonePose, cornerMatches, countDistinctSharedVertices, faceMatches, scaffoldPoses, type PackingBond, type PackingPrototype, type Pose } from './geometry';
+import { Vector3 } from 'three';
+import { nearbyPlacement } from './nearbyPlacement';
+import { MAX_PACKING_BODIES } from './limits';
+
+export interface PackingStats {
+  placed: number;
+  total: number;
+  bonds: number;
+  tried: number;
+  rejected: number;
+  status: string;
+}
+export interface PackingSnapshot {
+  poses: Pose[];
+  bonds: PackingBond[];
+  stats: PackingStats;
+  viewRadius: number;
+}
+export interface PackingOptions {
+  count: number;
+  scaffold: 'cubic' | 'fcc';
+  magnetism: boolean;
+  signedPenetrationPercent?: number;
+  requireFullFaces?: boolean;
+  signal: AbortSignal;
+  onUpdate: (snapshot: PackingSnapshot) => void;
+  delayMs?: number;
+}
+const yieldToBrowser = (ms = 0) => new Promise<void>(resolve => setTimeout(resolve, ms));
+
+/** Magnetic growth: only joined members block a candidate; loose bodies are movable ghosts. */
+export async function runPacking(prototype: PackingPrototype, options: PackingOptions): Promise<PackingSnapshot> {
+  const count = Math.min(MAX_PACKING_BODIES, Math.floor(12000 / prototype.source.vertexCount), Math.floor(12000 / prototype.source.faceCount), Math.max(2, Math.round(options.count)));
+  if (!Number.isFinite(count) || count < 2) throw new Error('This shape is too detailed to repeat safely.');
+  const signedOffset = (options.signedPenetrationPercent ?? 0) * (prototype.radius * 2) / 100;
+  const poses = scaffoldPoses(count, prototype.radius + Math.max(0, -signedOffset), options.scaffold);
+  const bonds: PackingBond[] = [];
+  const stats: PackingStats = { placed: 1, total: count, bonds: 0, tried: 0, rejected: 0, status: 'Preparing Rapier collision shapes…' };
+  const snapshot = (): PackingSnapshot => ({
+    poses: poses.map(clonePose), bonds: bonds.map(b => ({ ...b })), stats: { ...stats },
+    viewRadius: Math.max(...poses.map(p => p.position.length() + prototype.radius)),
+  });
+  const publish = () => options.onUpdate(snapshot());
+  if (options.signal.aborted) { stats.status = 'Stopped'; return snapshot(); }
+  const world = await PackingCollisionWorld.create(prototype, poses);
+  try {
+    if (options.signal.aborted) { stats.status = 'Stopped'; return snapshot(); }
+    stats.status = options.magnetism ? 'Scaffold ready · matching faces…' : 'Scaffold only · magnetism off';
+    publish();
+    if (!options.magnetism) return snapshot();
+    await yieldToBrowser(options.delayMs ?? 250);
+    const connected = new Set([0]);
+    const usedFaces = new Set<string>();
+    const parkGhosts = (nowConnected: Set<number>) => {
+      const center = Array.from(nowConnected).reduce(
+        (sum, i) => sum.add(poses[i].position), new Vector3(),
+      ).multiplyScalar(1 / nowConnected.size);
+      const blockers = new Set(nowConnected);
+      const clearanceStep = Math.max(
+        prototype.radius * 0.35,
+        Math.max(0, -signedOffset) * 0.3,
+        prototype.tolerance * 8,
+      );
+      for (let ghost = 0; ghost < count; ghost++) {
+        if (nowConnected.has(ghost)) continue;
+        const original = clonePose(poses[ghost]);
+        if (world.overlaps(ghost, signedOffset, blockers)) {
+          const direction = original.position.clone().sub(center);
+          if (direction.lengthSq() < prototype.tolerance * prototype.tolerance) {
+            const z = 1 - 2 * ((ghost + 0.5) / count);
+            const angle = ghost * Math.PI * (3 - Math.sqrt(5));
+            direction.set(Math.cos(angle) * Math.sqrt(1 - z * z), z, Math.sin(angle) * Math.sqrt(1 - z * z));
+          } else direction.normalize();
+          let found = false;
+          for (let step = 1; step <= 64 && !found; step++) {
+            const moved = clonePose(original);
+            moved.position.addScaledVector(direction, clearanceStep * step);
+            world.setPose(ghost, moved);
+            found = !world.overlaps(ghost, signedOffset, blockers);
+          }
+          if (!found) {
+            // Guaranteed clear parking beyond every blocker, including previously parked ghosts.
+            const outerRadius = Math.max(...Array.from(blockers, i => poses[i].position.distanceTo(center)));
+            const moved = clonePose(original);
+            moved.position.copy(center).addScaledVector(direction,
+              outerRadius + prototype.radius * 2 + Math.max(0, -signedOffset) + clearanceStep);
+            world.setPose(ghost, moved);
+          }
+        }
+        blockers.add(ghost);
+      }
+    };
+    // A second bounded pass retries previously blocked pieces after other scaffold sites vacate.
+    for (let pass = 0; pass < 2 && !options.signal.aborted; pass++) {
+      let progress = false;
+      for (let body = 1; body < count && !options.signal.aborted; body++) {
+        if (connected.has(body)) continue;
+        const original = clonePose(poses[body]);
+        let accepted: { pose: Pose; bond: PackingBond; score: number; compactness: number } | undefined;
+        let examined = 0;
+        let lastYield = performance.now();
+        let lastPreview = lastYield;
+        const targets = Array.from(connected).flatMap(a => prototype.faces
+          .filter(face => !usedFaces.has(`${a}:${face.index}`))
+          .map(face => ({ a, face, score: face.center.clone().applyQuaternion(poses[a].rotation).add(poses[a].position).lengthSq() })))
+          .sort((a, b) => a.score - b.score);
+        search: for (const fullFace of options.requireFullFaces === false ? [true, false] : [true]) {
+         let attempts = 0;
+         // Cover every face of small solids; keep expensive Conway shapes bounded and cancellable.
+         const attemptLimit = Math.min(4096, Math.max(384,
+           targets.length * prototype.faces.reduce((sum, face) => sum + face.points.length, 0)));
+         for (const target of targets) {
+          for (const movingFace of prototype.faces) {
+            // Bound both incompatible comparisons and actual Rapier candidate tests.
+            if (++examined > 12000) break search;
+            if (performance.now() - lastYield > 8) {
+              stats.status = `Turning body ${body + 1} toward open cluster faces · ${connected.size} joined`;
+              await yieldToBrowser();
+              lastYield = performance.now();
+              if (options.signal.aborted) break search;
+            }
+            const candidates = fullFace
+              ? faceMatches(movingFace, target.face, poses[target.a], prototype.tolerance)
+              : cornerMatches(movingFace, target.face, poses[target.a]);
+            for (const aligned of Array.from(candidates)) {
+             // Positive penetration is permission, not an obligation to bury every contact by that amount.
+             // If the requested offset blocks other cluster members, retry shallower contacts down to touch.
+             for (const contactOffset of signedOffset > 0
+               ? [signedOffset, signedOffset * 0.75, signedOffset * 0.5, signedOffset * 0.25, 0]
+               : [signedOffset]) {
+              if (++attempts > attemptLimit) break;
+              const candidate = clonePose(aligned);
+              const targetNormal = target.face.normal.clone().applyQuaternion(poses[target.a].rotation);
+              candidate.position.addScaledVector(targetNormal, -contactOffset);
+              stats.tried++;
+              world.setPose(body, candidate);
+              // Unattached bodies are ghosts: they may be displaced later and must not veto a valid cluster contact.
+              const blocked = world.overlaps(body, signedOffset, connected);
+              if (blocked) { stats.rejected++; }
+              else {
+                const score = countDistinctSharedVertices(prototype, candidate, poses, Array.from(connected), prototype.tolerance);
+                const compactness = candidate.position.lengthSq();
+                if (!accepted || score > accepted.score || (score === accepted.score && compactness < accepted.compactness)) {
+                  accepted = { pose: clonePose(candidate), score, compactness, bond: { a: target.a, faceA: target.face.index, b: body, faceB: movingFace.index, fullFace } };
+                }
+              }
+              if (performance.now() - lastYield > 8) {
+                await yieldToBrowser();
+                lastYield = performance.now();
+                if (options.signal.aborted) break search;
+              }
+              if (!blocked && performance.now() - lastPreview > 80 && !options.signal.aborted) {
+                parkGhosts(new Set(Array.from(connected).concat(body)));
+                stats.status = `Candidate ${body + 1} rotating through exposed faces · ${connected.size} joined`;
+                publish();
+                lastPreview = performance.now();
+              }
+              if (!blocked) break;
+             }
+             if (attempts >= attemptLimit) break;
+            }
+            if (attempts >= attemptLimit) break;
+          }
+          if (attempts >= attemptLimit) break;
+         }
+         // Non-strict relaxes requirements only when full-face matching found no safe placement.
+         if (accepted) break;
+        }
+        if (!accepted && !options.requireFullFaces && !options.signal.aborted) {
+          stats.status = `Finding a nearby fuzzy contact for body ${body + 1} · ${connected.size} joined`;
+          // Do not strand loose pieces just because the finite set of exact face poses is blocked.
+          const nearby = await nearbyPlacement(prototype, world, poses, connected, body, signedOffset, options.signal);
+          if (nearby) {
+            const nearest = Array.from(connected).sort((a, b) =>
+              poses[a].position.distanceToSquared(nearby.position) - poses[b].position.distanceToSquared(nearby.position))[0];
+            accepted = {
+              pose: nearby, score: 0, compactness: nearby.position.lengthSq(),
+              bond: { a: nearest, b: body, faceA: 0, faceB: 0, fullFace: false, nearbyContact: true },
+            };
+          }
+        }
+        if (accepted && !options.signal.aborted) {
+          world.setPose(body, accepted.pose);
+          connected.add(body);
+          bonds.push(accepted.bond);
+          parkGhosts(connected);
+          if (accepted.bond.fullFace) {
+            usedFaces.add(`${accepted.bond.a}:${accepted.bond.faceA}`);
+            usedFaces.add(`${body}:${accepted.bond.faceB}`);
+          }
+          progress = true;
+        } else {
+          world.setPose(body, original);
+          parkGhosts(connected);
+        }
+        stats.placed = connected.size;
+        stats.bonds = bonds.length;
+        stats.status = `Joined ${connected.size} of ${count} · ${count - connected.size} movable ghosts`;
+        if (!options.signal.aborted) {
+          publish();
+          await yieldToBrowser(options.delayMs ?? 120);
+        }
+      }
+      if (!progress) break;
+    }
+    stats.status = options.signal.aborted
+      ? `Stopped · ${stats.placed} joined; remaining bodies stay movable`
+      : stats.placed === count
+        ? `Finished · ${count} bodies assembled with collision-checked magnetic alignment`
+        : `Search paused · ${stats.placed} joined; ${count - stats.placed} movable ghosts remain`;
+    if (!options.signal.aborted) publish();
+    return snapshot();
+  } finally {
+    world.free();
+  }
+}
+
+=== END FILE: artifacts/awl-suite/src/pages/surface-editor/packing/search.ts ===
+
+=== FILE: artifacts/awl-suite/src/pages/surface-editor/packing/transparentSort.ts | 6950 bytes | SHA-256 86d4e1e3e2e925dfdcd66039ef863d65dc394c9aa6ff63de03f8dcfb3445fdcb ===
+import {
+  BufferAttribute,
+  BufferGeometry,
+  InterleavedBufferAttribute,
+  Matrix4,
+  Mesh,
+  Vector3,
+  type Camera,
+} from 'three';
+import type { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
+
+interface TriangleOrderState {
+  original: Uint32Array;
+  order: Uint32Array;
+  records: Array<{ triangle: number; depth: number }>;
+  lastMatrices: Float64Array | null;
+}
+
+interface SegmentOrderState {
+  original: Float32Array;
+  scratch: Float32Array;
+  records: Array<{ segment: number; depth: number }>;
+  lastMatrices: Float64Array | null;
+}
+
+const triangleStates = new WeakMap<BufferGeometry, TriangleOrderState>();
+const segmentStates = new WeakMap<BufferGeometry, SegmentOrderState>();
+
+function triangleState(geometry: BufferGeometry, vertexCount: number): TriangleOrderState {
+  const existing = triangleStates.get(geometry);
+  if (existing) return existing;
+  const source = geometry.index
+    ? Array.from(geometry.index.array)
+    : Array.from({ length: vertexCount }, (_, index) => index);
+  const original = Uint32Array.from(source);
+  const order = Uint32Array.from(source);
+  geometry.setIndex(new BufferAttribute(new Uint32Array(original), 1));
+  const state = {
+    original,
+    order,
+    records: Array.from({ length: Math.floor(original.length / 3) }, (_, triangle) => ({ triangle, depth: 0 })),
+    lastMatrices: null,
+  };
+  triangleStates.set(geometry, state);
+  return state;
+}
+
+function matrixForView(object: Mesh | LineSegments2, camera: Camera): Matrix4 {
+  return new Matrix4().multiplyMatrices(camera.matrixWorldInverse, object.matrixWorld);
+}
+
+function matricesChanged(
+  state: { lastMatrices: Float64Array | null },
+  object: Mesh | LineSegments2,
+  camera: Camera,
+  force: boolean,
+): boolean {
+  const objectMatrix = object.matrixWorld.elements;
+  const cameraMatrix = camera.matrixWorldInverse.elements;
+  if (!state.lastMatrices) state.lastMatrices = new Float64Array(32);
+  let changed = force;
+  for (let index = 0; index < 16; index++) {
+    if (
+      Math.abs(state.lastMatrices[index] - objectMatrix[index]) > 1e-7
+      || Math.abs(state.lastMatrices[index + 16] - cameraMatrix[index]) > 1e-7
+    ) changed = true;
+    state.lastMatrices[index] = objectMatrix[index];
+    state.lastMatrices[index + 16] = cameraMatrix[index];
+  }
+  return changed;
+}
+
+/** Put transparent triangle fragments in back-to-front order for alpha compositing. */
+export function sortTransparentTriangles(mesh: Mesh, camera: Camera, force = false): void {
+  const geometry = mesh.geometry;
+  const position = geometry.getAttribute('position');
+  if (!position || position.count < 3) return;
+  const state = triangleState(geometry, position.count);
+  const triangleCount = Math.floor(state.original.length / 3);
+  if (triangleCount < 2) return;
+  if (!matricesChanged(state, mesh, camera, force)) return;
+
+  const view = matrixForView(mesh, camera);
+  const point = new Vector3();
+  for (let triangle = 0; triangle < triangleCount; triangle++) {
+    let depth = 0;
+    for (let corner = 0; corner < 3; corner++) {
+      const vertex = state.original[triangle * 3 + corner];
+      point.set(position.getX(vertex), position.getY(vertex), position.getZ(vertex))
+        .applyMatrix4(view);
+      depth -= point.z / 3;
+    }
+    state.records[triangle].depth = depth;
+  }
+  state.records.sort((left, right) => right.depth - left.depth || left.triangle - right.triangle);
+  for (let targetTriangle = 0; targetTriangle < triangleCount; targetTriangle++) {
+    const sourceOffset = state.records[targetTriangle].triangle * 3;
+    const targetOffset = targetTriangle * 3;
+    state.order[targetOffset] = state.original[sourceOffset];
+    state.order[targetOffset + 1] = state.original[sourceOffset + 1];
+    state.order[targetOffset + 2] = state.original[sourceOffset + 2];
+  }
+  const index = geometry.index;
+  if (index && index.array.length === state.order.length) {
+    (index.array as Uint32Array).set(state.order);
+    index.needsUpdate = true;
+  }
+}
+
+/** Put transparent thick-line segments back-to-front using their segment centers. */
+export function sortTransparentSegments(lines: LineSegments2, camera: Camera, force = false): void {
+  const geometry = lines.geometry;
+  const start = geometry.getAttribute('instanceStart');
+  const end = geometry.getAttribute('instanceEnd');
+  if (!(start instanceof InterleavedBufferAttribute) || !(end instanceof InterleavedBufferAttribute)) return;
+  const data = start.data.array as Float32Array;
+  let state = segmentStates.get(geometry);
+  if (!state) {
+    const count = Math.floor(data.length / start.data.stride);
+    state = {
+      original: Float32Array.from(data),
+      scratch: new Float32Array(data.length),
+      records: Array.from({ length: count }, (_, segment) => ({ segment, depth: 0 })),
+      lastMatrices: null,
+    };
+    segmentStates.set(geometry, state);
+  }
+  const stride = start.data.stride;
+  const count = Math.floor(data.length / stride);
+  if (count < 2 || stride < 6) return;
+  if (!matricesChanged(state, lines, camera, force)) return;
+  if (force) state.original.set(data);
+  const view = matrixForView(lines, camera);
+  const point = new Vector3();
+  for (let segment = 0; segment < count; segment++) {
+    const offset = segment * stride;
+    point.set(
+      (state.original[offset] + state.original[offset + 3]) * 0.5,
+      (state.original[offset + 1] + state.original[offset + 4]) * 0.5,
+      (state.original[offset + 2] + state.original[offset + 5]) * 0.5,
+    ).applyMatrix4(view);
+    state.records[segment].depth = -point.z;
+  }
+  state.records.sort((left, right) => right.depth - left.depth || left.segment - right.segment);
+  for (let destination = 0; destination < count; destination++) {
+    const sourceOffset = state.records[destination].segment * stride;
+    const destinationOffset = destination * stride;
+    for (let component = 0; component < stride; component++) {
+      state.scratch[destinationOffset + component] = state.original[sourceOffset + component];
+    }
+  }
+  data.set(state.scratch);
+  start.data.needsUpdate = true;
+}
+
+/** Restore line data before per-frame deformation, which writes vertices in source order. */
+export function restoreTransparentSegmentOrder(geometry: BufferGeometry): void {
+  const state = segmentStates.get(geometry);
+  if (!state) return;
+  const start = geometry.getAttribute('instanceStart');
+  if (!(start instanceof InterleavedBufferAttribute)) return;
+  const data = start.data.array as Float32Array;
+  data.set(state.original);
+  start.data.needsUpdate = true;
+}
+
+/** Restore indices when translucency is turned off or before rebuilding draw order. */
+export function restoreTransparentTriangleOrder(geometry: BufferGeometry): void {
+  const state = triangleStates.get(geometry);
+  const index = geometry.index;
+  if (!state || !index || index.array.length !== state.original.length) return;
+  (index.array as Uint32Array).set(state.original);
+  index.needsUpdate = true;
+}
+
+=== END FILE: artifacts/awl-suite/src/pages/surface-editor/packing/transparentSort.ts ===
+
+=== FILE: artifacts/awl-suite/src/pages/surface-editor/packing/useMultiPacking.ts | 8927 bytes | SHA-256 39538033be838f55bb5f6ccdc5e59e77a5dde275de4248bfccdbc94358ec5990 ===
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { PolyhedronRenderData } from '../polyhedronAdapter';
+import type { StagedPolyhedron } from '../objectSelection';
+import { mixedPackingRenderData } from './mixedAssembly';
+import { buildMixedPackingBodies, type ShapeStretch } from './multiGeometry';
+import { readSavedMixedPackings, restoreMixedSnapshot, serializeMixedSnapshot, writeSavedMixedPackings, type SavedMixedPacking } from './multiSaved';
+import { runMixedPacking, type MixedPackingSnapshot } from './multiSearch';
+
+function selectionKey(selection: StagedPolyhedron[], stretch: ShapeStretch) {
+  return JSON.stringify([selection.map(item => [item.recipe, item.count]), stretch.x, stretch.y, stretch.z]);
+}
+
+function sameSelection(a: StagedPolyhedron[], b: StagedPolyhedron[], stretchA: ShapeStretch, stretchB: ShapeStretch) {
+  return selectionKey(a, stretchA) === selectionKey(b, stretchB);
+}
+
+export function useMultiPacking(
+  selection: StagedPolyhedron[],
+  baseSource: PolyhedronRenderData | null,
+  stretch: ShapeStretch,
+  bodyScales: number[],
+  publish: (data: PolyhedronRenderData) => void,
+) {
+  const [scaffold, setScaffold] = useState<'cubic' | 'fcc'>('cubic');
+  const [magnetism, setMagnetism] = useState(true);
+  const [signedPenetrationPercent, setSignedPenetrationPercent] = useState(0);
+  const [requireFullFaces, setRequireFullFaces] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [hasResult, setHasResult] = useState(false);
+  const [stats, setStats] = useState<MixedPackingSnapshot['stats'] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [savedPackings, setSavedPackings] = useState<SavedMixedPacking[]>(readSavedMixedPackings);
+  const [selectedSavedPackingId, setSelectedSavedPackingId] = useState('');
+  const currentSnapshot = useRef<MixedPackingSnapshot | null>(null);
+  const currentSources = useRef<PolyhedronRenderData[]>([]);
+  const hasPublishedResult = useRef(false);
+  const abort = useRef<AbortController | null>(null);
+  const publishRef = useRef(publish);
+  publishRef.current = publish;
+  const currentSelection = useRef(selection);
+  currentSelection.current = selection;
+  const normalizedSelection = useMemo(() => selection.map(item => ({ ...item })), [selection]);
+  const key = JSON.stringify([selectionKey(normalizedSelection, stretch), bodyScales]);
+  const total = normalizedSelection.reduce((sum, item) => sum + item.count, 0);
+
+  useEffect(() => {
+    abort.current?.abort();
+    abort.current = null;
+    currentSnapshot.current = null;
+    currentSources.current = [];
+    setBusy(false);
+    setHasResult(false);
+    setStats(null);
+    setError(null);
+    if (hasPublishedResult.current && baseSource) publishRef.current(baseSource);
+    hasPublishedResult.current = false;
+    return () => {
+      abort.current?.abort();
+      abort.current = null;
+    };
+  }, [key, baseSource]);
+
+  const publishSnapshot = (
+    snapshot: MixedPackingSnapshot,
+    sources: PolyhedronRenderData[],
+    recipe: string,
+  ) => {
+    currentSnapshot.current = snapshot;
+    currentSources.current = sources;
+    hasPublishedResult.current = true;
+    publishRef.current(mixedPackingRenderData(sources, snapshot, recipe));
+    setStats(snapshot.stats);
+    setHasResult(true);
+  };
+
+  const start = async () => {
+    if (!baseSource || abort.current || total < 2) {
+      if (total < 2) setError('Choose at least two objects in the object picker.');
+      return;
+    }
+    const controller = new AbortController();
+    abort.current = controller;
+    setBusy(true);
+    setError(null);
+    try {
+      const bodies = await buildMixedPackingBodies(normalizedSelection, stretch, bodyScales);
+      if (abort.current !== controller || controller.signal.aborted) return;
+      currentSources.current = bodies.sources;
+      const result = await runMixedPacking(bodies.prototypes, {
+        scaffold, magnetism, signedPenetrationPercent, requireFullFaces,
+        stretch,
+        signal: controller.signal,
+        onUpdate: snapshot => {
+          if (abort.current !== controller || controller.signal.aborted) return;
+          publishSnapshot(snapshot, bodies.sources, baseSource.recipe);
+        },
+      });
+      if (abort.current === controller) {
+        publishSnapshot(result, bodies.sources, baseSource.recipe);
+      }
+    } catch (cause) {
+      if (abort.current === controller) setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      if (abort.current === controller) {
+        abort.current = null;
+        setBusy(false);
+      }
+    }
+  };
+
+  const savePacking = (name: string) => {
+    if (!currentSnapshot.current || !hasResult) return;
+    const cleanName = name.trim().slice(0, 64);
+    if (!cleanName) {
+      setError('Enter a name before saving this mixed-shape packing.');
+      return;
+    }
+    const snapshot = currentSnapshot.current;
+    const entry: SavedMixedPacking = {
+      id: typeof crypto !== 'undefined' && 'randomUUID' in crypto
+        ? crypto.randomUUID()
+        : `mixed-${Date.now()}-${Math.floor(Math.random() * 1e9)}`,
+      name: cleanName,
+      createdAt: Date.now(),
+      selection: normalizedSelection,
+      stretch: { ...stretch },
+      scaffold, magnetism, signedPenetrationPercent, requireFullFaces,
+      bodyRecipes: [...snapshot.bodyRecipes],
+      snapshot: serializeMixedSnapshot(snapshot),
+    };
+    const next = [entry, ...savedPackings].slice(0, 30);
+    try {
+      writeSavedMixedPackings(next);
+      setSavedPackings(next);
+      setSelectedSavedPackingId(entry.id);
+      setError(null);
+    } catch {
+      setError('Could not save in this browser. Try deleting an older mixed-shape packing first.');
+    }
+  };
+
+  const selectedSaved = savedPackings.find(item => item.id === selectedSavedPackingId);
+  const savedMatchesSelection = Boolean(selectedSaved && sameSelection(
+    selectedSaved.selection, normalizedSelection, selectedSaved.stretch, stretch,
+  ));
+  const loadSavedPacking = async () => {
+    if (!selectedSaved || !baseSource) return;
+    if (!sameSelection(selectedSaved.selection, currentSelection.current, selectedSaved.stretch, stretch)) {
+      setError('Choose the same recipes, quantities, and stretch settings before loading this arrangement.');
+      return;
+    }
+    try {
+      const bodies = await buildMixedPackingBodies(
+        selectedSaved.selection, selectedSaved.stretch, selectedSaved.snapshot.bodyScales,
+      );
+      if (bodies.sources.length !== selectedSaved.bodyRecipes.length
+        || bodies.sources.some((source, index) => source.recipe !== selectedSaved.bodyRecipes[index])) {
+        throw new Error('The saved recipe order no longer matches the object picker.');
+      }
+      const snapshot = restoreMixedSnapshot(selectedSaved.bodyRecipes, selectedSaved.snapshot);
+      currentSources.current = bodies.sources;
+      currentSnapshot.current = snapshot;
+      hasPublishedResult.current = true;
+      publishRef.current(mixedPackingRenderData(bodies.sources, snapshot, baseSource.recipe));
+      setScaffold(selectedSaved.scaffold);
+      setMagnetism(selectedSaved.magnetism);
+      setSignedPenetrationPercent(selectedSaved.signedPenetrationPercent);
+      setRequireFullFaces(selectedSaved.requireFullFaces);
+      setStats({ ...snapshot.stats, status: `Loaded saved mixed packing · ${selectedSaved.name}` });
+      setHasResult(true);
+      setError(null);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    }
+  };
+  const deleteSavedPacking = () => {
+    const next = savedPackings.filter(item => item.id !== selectedSavedPackingId);
+    try {
+      writeSavedMixedPackings(next);
+      setSavedPackings(next);
+      setSelectedSavedPackingId(next[0]?.id ?? '');
+      setError(null);
+    } catch {
+      setError('Could not update saved mixed-shape packings in this browser.');
+    }
+  };
+
+  return {
+    total, scaffold, magnetism, signedPenetrationPercent, requireFullFaces,
+    busy, hasResult, stats, error, savedPackings, selectedSavedPackingId,
+    savedMatchesSelection,
+    onScaffoldChange: setScaffold,
+    onMagnetismChange: setMagnetism,
+    onPenetrationChange: setSignedPenetrationPercent,
+    onRequireFullFacesChange: setRequireFullFaces,
+    onSelectedSavedPackingChange: setSelectedSavedPackingId,
+    onSavePacking: savePacking,
+    onLoadSavedPacking: () => { void loadSavedPacking(); },
+    onDeleteSavedPacking: deleteSavedPacking,
+    onStart: () => { void start(); },
+    onStop: () => abort.current?.abort(),
+    onReset: () => {
+      abort.current?.abort();
+      abort.current = null;
+      currentSnapshot.current = null;
+      currentSources.current = [];
+      hasPublishedResult.current = false;
+      if (baseSource) publishRef.current(baseSource);
+      setBusy(false);
+      setHasResult(false);
+      setStats(null);
+      setError(null);
+    },
+  };
+}
+
+=== END FILE: artifacts/awl-suite/src/pages/surface-editor/packing/useMultiPacking.ts ===
+
+=== FILE: artifacts/awl-suite/src/pages/surface-editor/packing/usePacking.ts | 5997 bytes | SHA-256 4335d726fedf618d8dd4b8b2c97394ab0256adf574b631686d14df76c70fa83b ===
+import { useEffect, useRef, useState } from 'react';
+import type { PolyhedronRenderData } from '../polyhedronAdapter';
+import { preparePrototype } from './geometry';
+import { runPacking, type PackingStats } from './search';
+import { packingRenderData } from './assembly';
+import {
+  readSavedPackings,
+  restorePackingSnapshot,
+  serializePackingSnapshot,
+  writeSavedPackings,
+  type SavedPacking,
+} from './saved';
+
+export function usePacking(source: PolyhedronRenderData | null, publish: (data: PolyhedronRenderData) => void) {
+  const [count, setCount] = useState(12);
+  const [scaffold, setScaffold] = useState<'cubic' | 'fcc'>('cubic');
+  const [magnetism, setMagnetism] = useState(true);
+  const [signedPenetrationPercent, setSignedPenetrationPercent] = useState(0);
+  const [requireFullFaces, setRequireFullFaces] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [hasResult, setHasResult] = useState(false);
+  const [stats, setStats] = useState<PackingStats | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [savedPackings, setSavedPackings] = useState<SavedPacking[]>(readSavedPackings);
+  const [selectedSavedPackingId, setSelectedSavedPackingId] = useState('');
+  const currentSnapshot = useRef<import('./search').PackingSnapshot | null>(null);
+  const abort = useRef<AbortController | null>(null);
+  const publishRef = useRef(publish);
+  publishRef.current = publish;
+  useEffect(() => {
+    abort.current?.abort();
+    abort.current = null;
+    currentSnapshot.current = null;
+    setBusy(false); setHasResult(false); setStats(null); setError(null);
+    return () => { abort.current?.abort(); abort.current = null; };
+  }, [source]);
+  const start = async () => {
+    if (!source || abort.current) return;
+    const controller = new AbortController();
+    abort.current = controller;
+    setBusy(true); setError(null);
+    try {
+      const prototype = preparePrototype(source);
+      const result = await runPacking(prototype, {
+        count, scaffold, magnetism, signedPenetrationPercent, requireFullFaces, signal: controller.signal,
+        onUpdate: snapshot => {
+          if (abort.current !== controller || controller.signal.aborted) return;
+          currentSnapshot.current = snapshot;
+          publishRef.current(packingRenderData(source, snapshot));
+          setStats(snapshot.stats); setHasResult(true);
+        },
+      });
+      if (abort.current === controller) {
+        currentSnapshot.current = result;
+        setStats(result.stats);
+      }
+    } catch (e) {
+      if (abort.current === controller) setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      if (abort.current === controller) { abort.current = null; setBusy(false); }
+    }
+  };
+  const savePacking = (name: string) => {
+    if (!source || !currentSnapshot.current || !hasResult) return;
+    const cleanName = name.trim().slice(0, 64);
+    if (!cleanName) { setError('Enter a name for this saved packing.'); return; }
+    const snapshot = currentSnapshot.current;
+    const entry: SavedPacking = {
+      id: typeof crypto !== 'undefined' && 'randomUUID' in crypto
+        ? crypto.randomUUID()
+        : `packing-${Date.now()}-${Math.floor(Math.random() * 1e9)}`,
+      name: cleanName,
+      createdAt: Date.now(),
+      recipe: source.recipe,
+      sourceName: source.name,
+      count: snapshot.poses.length,
+      scaffold,
+      magnetism,
+      signedPenetrationPercent,
+      requireFullFaces,
+      snapshot: serializePackingSnapshot(snapshot),
+    };
+    const next = [entry, ...savedPackings].slice(0, 50);
+    try {
+      writeSavedPackings(next);
+      setSavedPackings(next);
+      setSelectedSavedPackingId(entry.id);
+      setError(null);
+    } catch {
+      setError('Could not save this packing in this browser. Try deleting an older saved packing first.');
+    }
+  };
+  const loadSavedPacking = () => {
+    const entry = savedPackings.find(item => item.id === selectedSavedPackingId);
+    if (!source || !entry) return;
+    if (entry.recipe !== source.recipe) {
+      setError(`Select the saved solid recipe “${entry.sourceName}” first, then load this arrangement.`);
+      return;
+    }
+    const snapshot = restorePackingSnapshot(entry.snapshot);
+    currentSnapshot.current = snapshot;
+    publishRef.current(packingRenderData(source, snapshot));
+    setCount(entry.count);
+    setScaffold(entry.scaffold);
+    setMagnetism(entry.magnetism);
+    setSignedPenetrationPercent(entry.signedPenetrationPercent);
+    setRequireFullFaces(entry.requireFullFaces);
+    setStats({ ...snapshot.stats, status: `Loaded saved packing · ${entry.name}` });
+    setHasResult(true);
+    setError(null);
+  };
+  const deleteSavedPacking = () => {
+    const next = savedPackings.filter(item => item.id !== selectedSavedPackingId);
+    try {
+      writeSavedPackings(next);
+      setSavedPackings(next);
+      setSelectedSavedPackingId(next[0]?.id ?? '');
+      setError(null);
+    } catch {
+      setError('Could not update saved packings in this browser.');
+    }
+  };
+  return {
+    count, scaffold, magnetism, signedPenetrationPercent, requireFullFaces, busy, hasResult, stats, error,
+    savedPackings, selectedSavedPackingId,
+    selectedSavedPackingMatchesRecipe: Boolean(savedPackings.find(item =>
+      item.id === selectedSavedPackingId && item.recipe === source?.recipe)),
+    onCountChange: setCount, onScaffoldChange: setScaffold, onMagnetismChange: setMagnetism,
+    onSelectedSavedPackingChange: setSelectedSavedPackingId,
+    onPenetrationChange: setSignedPenetrationPercent,
+    onRequireFullFacesChange: setRequireFullFaces,
+    onSavePacking: savePacking,
+    onLoadSavedPacking: loadSavedPacking,
+    onDeleteSavedPacking: deleteSavedPacking,
+    onStart: () => { void start(); },
+    onStop: () => abort.current?.abort(),
+    onReset: () => {
+      if (source) publishRef.current(source);
+      currentSnapshot.current = null;
+      setHasResult(false); setStats(null); setError(null);
+    },
+  };
+}
+
+=== END FILE: artifacts/awl-suite/src/pages/surface-editor/packing/usePacking.ts ===
+
+=== FILE: lib/awl-shared/src/packing-solver.ts | 9172 bytes | SHA-256 95d11358fe8219371c5885667207848b8a1f1a59ef4a69f1bafd4fb71d0a5296 ===
+import { z } from 'zod';
+
+export const packingPlacementSchema = z.object({
+  x: z.number().int().min(0).max(255),
+  y: z.number().int().min(0).max(255),
+  size: z.number().int().min(1).max(256),
+}).strict();
+const optionsSchema = z.object({
+  gridSize: z.number().int().min(8).max(256),
+  minPieces: z.number().int().min(1).max(256),
+  maxPieces: z.number().int().min(1).max(256),
+  minSizePercent: z.number().min(1).max(49),
+  maxSizePercent: z.number().min(1).max(49),
+  favorLarge: z.number().min(0).max(100),
+  distinctSizes: z.boolean(),
+  toroidal: z.boolean(),
+}).strict();
+export const packingSearchSchema = z.object({
+  options: optionsSchema,
+  locked: z.array(packingPlacementSchema).max(256).default([]),
+  seed: z.number().int().min(0).max(0xffffffff),
+  timeLimitSeconds: z.number().int().min(1).max(20).default(15),
+}).strict();
+export type PackingSearchRequest = z.infer<typeof packingSearchSchema>;
+export type PackingPlacement = z.infer<typeof packingPlacementSchema>;
+export interface PackingSolution {
+  placements: PackingPlacement[];
+  coverage: number;
+  count: number;
+}
+export type PackingSearchEvent =
+  | { type: 'status'; message: string }
+  | { type: 'solution'; solution: PackingSolution; trial: number }
+  | { type: 'done'; solution: PackingSolution | null; trials: number }
+  | { type: 'error'; message: string };
+
+export function packingSizeRange(request: PackingSearchRequest) {
+  const o = request.options;
+  return {
+    min: Math.max(1, Math.round(o.gridSize * o.minSizePercent / 100)),
+    max: Math.max(1, Math.round(o.gridSize * o.maxSizePercent / 100)),
+  };
+}
+
+export function validatePackingPlacements(placements: PackingPlacement[], board: number): number {
+  const occupied = new Uint8Array(board * board);
+  let area = 0;
+  for (const piece of placements) {
+    if (![piece.x, piece.y, piece.size].every(Number.isInteger) || piece.size < 1
+      || piece.x < 0 || piece.y < 0 || piece.x + piece.size > board || piece.y + piece.size > board)
+      throw new Error('A cube crosses the packing boundary.');
+    for (let y = piece.y; y < piece.y + piece.size; y++)
+      for (let x = piece.x; x < piece.x + piece.size; x++) {
+        const cell = y * board + x;
+        if (occupied[cell]) throw new Error('Cubes overlap.');
+        occupied[cell] = 1;
+        area++;
+      }
+  }
+  return area / occupied.length;
+}
+
+export function validatePackingRequest(request: PackingSearchRequest) {
+  const o = request.options;
+  if (o.toroidal) throw new Error('PackingSolver currently supports bounded squares. Turn off toroidal wrapping, or use the original fuzzy size method.');
+  if (o.minPieces > o.maxPieces || o.minSizePercent > o.maxSizePercent)
+    throw new Error('Minimum limits cannot exceed maximum limits.');
+  if (request.locked.length > o.maxPieces)
+    throw new Error('There are more locked cubes than Maximum cubes. Raise the maximum or unlock cubes.');
+  const { min, max } = packingSizeRange(request);
+  const coverage = validatePackingPlacements(request.locked, o.gridSize);
+  const lockedSizes = new Set(request.locked.map(piece => piece.size));
+  if (o.distinctSizes && lockedSizes.size !== request.locked.length)
+    throw new Error('Locked cubes repeat sizes. Unlock them or turn off different sizes.');
+  const available = Array.from({ length: max - min + 1 }, (_, index) => min + index)
+    .filter(size => !o.distinctSizes || !lockedSizes.has(size));
+  const needed = Math.max(0, o.minPieces - request.locked.length);
+  if (needed && (!available.length || (o.distinctSizes && needed > available.length)))
+    throw new Error('Too few different sizes for the minimum count. Widen the size range or lower Minimum cubes.');
+  const minimumArea = o.distinctSizes
+    ? available.slice(0, needed).reduce((sum, size) => sum + size * size, 0)
+    : needed * min * min;
+  if (minimumArea > Math.round((1 - coverage) * o.gridSize * o.gridSize))
+    throw new Error('The minimum cube count and sizes need more area than is available. Lower the minimum count or smallest size.');
+}
+
+/** Dimension selection is ours; all geometric packing is done by PackingSolver. */
+export function packingInstance(request: PackingSearchRequest, trial: number) {
+  const o = request.options;
+  const { min, max } = packingSizeRange(request);
+  const lockedArea = request.locked.reduce((sum, piece) => sum + piece.size ** 2, 0);
+  const freeArea = o.gridSize ** 2 - lockedArea;
+  const remainingCount = o.maxPieces - request.locked.length;
+  const needed = Math.max(0, o.minPieces - request.locked.length);
+  const lockedSizes = new Set(request.locked.map(piece => piece.size));
+  const sizes = Array.from({ length: max - min + 1 }, (_, i) => i + min)
+    .filter(size => !o.distinctSizes || !lockedSizes.has(size));
+  let state = (request.seed + trial * 2654435761) >>> 0;
+  const random = () => ((state = (1664525 * state + 1013904223) >>> 0) / 0x100000000);
+  const jitter = new Map(sizes.map(size => [size, random()]));
+  const target = Math.max(0, Math.min(100,
+    o.favorLarge + (trial === 0 ? 0 : ((trial * 29) % 61) - 30))) / 100;
+  const biasedOrder = [...sizes].sort((a, b) => {
+    const score = (size: number) => {
+      const normalized = (size - min) / Math.max(1, max - min);
+      return Math.abs(normalized - target) + (jitter.get(size) ?? 0) * 0.16;
+    };
+    return score(a) - score(b);
+  });
+  const required = new Map<number, number>();
+  let areaLeft = freeArea;
+  for (let index = 0; index < needed; index++) {
+    const slotsAfter = needed - index - 1;
+    const pool = biasedOrder.filter(size =>
+      (!o.distinctSizes || !required.has(size))
+      && size * size + slotsAfter * min * min <= areaLeft);
+    if (!pool.length) return null;
+    const size = pool[index % pool.length];
+    required.set(size, (required.get(size) ?? 0) + 1);
+    areaLeft -= size * size;
+  }
+  const copiesBySize = new Map(required);
+  let optionalCopies = remainingCount - needed;
+  const optionalTypeLimit = o.distinctSizes
+    ? Math.min(optionalCopies, sizes.length - required.size)
+    : Math.min(optionalCopies, Math.max(2, Math.ceil(Math.sqrt(remainingCount))));
+  const optionalPool = biasedOrder.filter(size => !o.distinctSizes || !required.has(size))
+    .slice(0, optionalTypeLimit);
+  for (let index = 0; index < Math.min(optionalCopies, optionalPool.length); index++) {
+    const size = optionalPool[index];
+    copiesBySize.set(size, (copiesBySize.get(size) ?? 0) + 1);
+    optionalCopies--;
+  }
+  while (optionalCopies > 0 && optionalPool.length) {
+    const pool = optionalPool.filter(size =>
+      (copiesBySize.get(size) ?? 0) < Math.floor(freeArea / (size * size)));
+    if (!pool.length) break;
+    const size = pool[Math.min(pool.length - 1, Math.floor(random() * pool.length))];
+    copiesBySize.set(size, (copiesBySize.get(size) ?? 0) + 1);
+    optionalCopies--;
+  }
+  const item_types = Array.from(copiesBySize.entries()).map(([size, copies]) => ({
+    x: size, y: size, oriented: true, copies,
+    copies_min: required.get(size) ?? 0,
+    profit: size * size,
+  })).filter(item => item.copies > 0);
+  if (item_types.reduce((sum, item) => sum + item.copies, 0) > remainingCount) return null;
+  return {
+    objective: 'knapsack',
+    bin_types: [{
+      x: o.gridSize, y: o.gridSize, copies: 1,
+      defects: request.locked.map(p => ({ x: p.x, y: p.y, width: p.size, height: p.size })),
+    }],
+    item_types,
+  };
+}
+
+export function packingSolution(certificate: string, request: PackingSearchRequest): PackingSolution {
+  if (certificate.length > 100_000) throw new Error('PackingSolver returned an oversized certificate.');
+  const lines = certificate.trim().split(/\r?\n/).map(line => line.split(','));
+  const header = lines.shift()!;
+  const column = (row: string[], key: string) => Number(row[header.indexOf(key)]);
+  const binRows = lines.filter(row => row[0] === 'BIN');
+  if (binRows.length > 1 || binRows.some(row => column(row, 'COPIES') !== 1
+    || column(row, 'LX') !== request.options.gridSize || column(row, 'LY') !== request.options.gridSize))
+    throw new Error('PackingSolver returned a different container.');
+  const inserted = lines.filter(row => row[0] === 'ITEM').map(row => {
+    if (column(row, 'LX') !== column(row, 'LY') || column(row, 'COPIES') !== 1 || column(row, 'BIN') !== 0)
+      throw new Error('PackingSolver returned invalid square data.');
+    return { x: column(row, 'X'), y: column(row, 'Y'), size: column(row, 'LX') };
+  });
+  const placements = [...request.locked, ...inserted];
+  if (placements.length < request.options.minPieces || placements.length > request.options.maxPieces)
+    throw new Error('The search has not met the requested cube count.');
+  const range = packingSizeRange(request);
+  if (inserted.some(p => p.size < range.min || p.size > range.max))
+    throw new Error('PackingSolver returned a size outside the requested range.');
+  if (request.options.distinctSizes && new Set(placements.map(p => p.size)).size !== placements.length)
+    throw new Error('PackingSolver returned repeated sizes.');
+  const coverage = validatePackingPlacements(placements, request.options.gridSize);
+  return { placements, coverage, count: placements.length };
+}
+
+=== END FILE: lib/awl-shared/src/packing-solver.ts ===
+
+=== END OF PART 4 OF 6 ===

@@ -1,0 +1,607 @@
+GRAHAM BELL — GEMINI SOURCE PART
+Part 8 of 12 — SDF Workshop
+Snapshot date: 2026-11-30
+This part contains complete source files only; source files are not cut in the middle.
+Upload/attach this plain-text file to Gemini; it is not a ZIP archive.
+Files: 4
+
+=== FILE MANIFEST ===
+TEXT | 15723 bytes | SHA-256 f79a79a7e7931936608285681c297bd586ebead85c97fc38c823efc8c82a3f0d | artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/studioBackup.ts
+TEXT | 962 bytes | SHA-256 331cfd7618cb5c360def12e82bb01ba2175bbba7ba6ca31f9e53f230c0a4c245 | artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/types.ts
+TEXT | 5032 bytes | SHA-256 9efa32ab1d23bcc95d5141c5dd550f20eb919ee9dd920164e1e4a9652cada3ea | artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/volume.ts
+TEXT | 5972 bytes | SHA-256 2b0d3e967770461ee2be0568d4ed7a9a84671b6fd3591470a78eb60fa193dc64 | artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/workshop.worker.ts
+
+=== FULL FILE CONTENTS ===
+
+=== FILE: artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/studioBackup.ts | 15723 bytes | SHA-256 f79a79a7e7931936608285681c297bd586ebead85c97fc38c823efc8c82a3f0d ===
+// MIT License — scoped Graham Bell Backup/Restore and storage-persistence request.
+import {
+  importObjectSetFromJson,
+  listObjectSet,
+  parseObjectSetJson,
+  serializeObjectSet,
+  type SavedObjectRecord,
+} from './objectSetStore';
+import { readSavedPackings, writeSavedPackings, type SavedPacking } from '../packing/saved';
+import { readSavedMixedPackings, writeSavedMixedPackings, type SavedMixedPacking } from '../packing/multiSaved';
+import { MAX_PACKING_BODIES } from '../packing/limits';
+import { POLYHEDRON_PALETTES, type PolyhedronPaletteMode } from '../polyhedron-palette';
+
+export const STUDIO_BACKUP_FORMAT = 'AWL_GRAHAM_BELL_STUDIO_V1';
+const MAX_SINGLE_PACKINGS = 50;
+const MAX_MIXED_PACKINGS = 30;
+const VALID_PALETTES = new Set<string>(Object.keys(POLYHEDRON_PALETTES));
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+const MAX_BACKUP_BYTES = 50 * 1024 * 1024;
+
+export interface GrahamBellPaletteSnapshot {
+  polyhedronPalette: PolyhedronPaletteMode;
+  vividPalette: boolean;
+  polyhedronPaletteOverrides: Partial<Record<PolyhedronPaletteMode, string[]>>;
+  polyhedronPaletteHueShifts: Partial<Record<PolyhedronPaletteMode, number>>;
+}
+
+export interface PersistenceStatus { supported: boolean; persisted: boolean }
+
+export interface StudioImportReport {
+  objectsImported: number;
+  singlePackingsAdded: number;
+  singlePackingsSkipped: number;
+  mixedPackingsAdded: number;
+  mixedPackingsSkipped: number;
+  palettesRestored: boolean;
+  warnings: string[];
+}
+
+/** Browser persistence is a request, not a guarantee; downloaded backups remain necessary. */
+export async function requestPersistentStorage(): Promise<PersistenceStatus> {
+  if (typeof navigator === 'undefined' || !navigator.storage?.persist) {
+    return { supported: false, persisted: false };
+  }
+  try {
+    const alreadyPersisted = navigator.storage.persisted
+      ? await navigator.storage.persisted()
+      : false;
+    return { supported: true, persisted: alreadyPersisted || Boolean(await navigator.storage.persist()) };
+  } catch {
+    return { supported: true, persisted: false };
+  }
+}
+
+function finiteTuple(value: unknown, length: number): value is number[] {
+  return Array.isArray(value) && value.length === length
+    && value.every(entry => typeof entry === 'number' && Number.isFinite(entry));
+}
+
+function validatePaletteSnapshot(value: unknown): GrahamBellPaletteSnapshot {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error('Malformed palette data in backup.');
+  }
+  const raw = value as Record<string, unknown>;
+  if (typeof raw.polyhedronPalette !== 'string' || !VALID_PALETTES.has(raw.polyhedronPalette)) {
+    throw new Error('Invalid palette mode in backup.');
+  }
+  if (typeof raw.vividPalette !== 'boolean') throw new Error('Invalid vivid-palette setting in backup.');
+  const overrides: Partial<Record<PolyhedronPaletteMode, string[]>> = {};
+  if (raw.polyhedronPaletteOverrides !== undefined) {
+    if (!raw.polyhedronPaletteOverrides || typeof raw.polyhedronPaletteOverrides !== 'object'
+        || Array.isArray(raw.polyhedronPaletteOverrides)) {
+      throw new Error('Malformed palette overrides in backup.');
+    }
+    for (const [key, colors] of Object.entries(raw.polyhedronPaletteOverrides as Record<string, unknown>)) {
+      if (!VALID_PALETTES.has(key) || !Array.isArray(colors)
+          || !colors.every(color => typeof color === 'string' && HEX_COLOR_RE.test(color))) {
+        throw new Error(`Invalid color override for palette "${key}".`);
+      }
+      overrides[key as PolyhedronPaletteMode] = colors.slice() as string[];
+    }
+  }
+  const hueShifts: Partial<Record<PolyhedronPaletteMode, number>> = {};
+  if (raw.polyhedronPaletteHueShifts !== undefined) {
+    if (!raw.polyhedronPaletteHueShifts || typeof raw.polyhedronPaletteHueShifts !== 'object'
+        || Array.isArray(raw.polyhedronPaletteHueShifts)) {
+      throw new Error('Malformed palette hue shifts in backup.');
+    }
+    for (const [key, shift] of Object.entries(raw.polyhedronPaletteHueShifts as Record<string, unknown>)) {
+      if (!VALID_PALETTES.has(key) || typeof shift !== 'number' || !Number.isFinite(shift)) {
+        throw new Error(`Invalid hue shift for palette "${key}".`);
+      }
+      hueShifts[key as PolyhedronPaletteMode] = shift;
+    }
+  }
+  return {
+    polyhedronPalette: raw.polyhedronPalette as PolyhedronPaletteMode,
+    vividPalette: raw.vividPalette,
+    polyhedronPaletteOverrides: overrides,
+    polyhedronPaletteHueShifts: hueShifts,
+  };
+}
+
+/** Strictly validates the same fields accepted by the existing packing reader. */
+function validateSinglePackings(value: unknown): SavedPacking[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) throw new Error('Malformed single-shape packing list in backup.');
+  const seen = new Set<string>();
+  const out: SavedPacking[] = [];
+  for (const raw of value) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Invalid single-shape packing entry.');
+    const item = raw as Partial<SavedPacking>;
+    const count = item.count;
+    if (
+      typeof item.id !== 'string' || !item.id.trim() || seen.has(item.id)
+      || typeof item.name !== 'string' || typeof item.createdAt !== 'number' || !Number.isFinite(item.createdAt)
+      || typeof item.recipe !== 'string' || typeof item.sourceName !== 'string'
+      || typeof count !== 'number' || !Number.isInteger(count) || count < 2 || count > MAX_PACKING_BODIES
+      || (item.scaffold !== 'cubic' && item.scaffold !== 'fcc')
+      || typeof item.magnetism !== 'boolean' || typeof item.signedPenetrationPercent !== 'number'
+      || !Number.isFinite(item.signedPenetrationPercent) || typeof item.requireFullFaces !== 'boolean'
+    ) throw new Error('Invalid or duplicate single-shape packing metadata. Nothing was imported.');
+
+    const snapshot = item.snapshot;
+    const stats = snapshot?.stats as unknown as Record<string, unknown> | undefined;
+    const validStats = Boolean(stats
+      && ['placed', 'total', 'bonds', 'tried', 'rejected'].every(key =>
+        typeof stats[key] === 'number' && Number.isFinite(stats[key]))
+      && typeof stats.status === 'string');
+    if (
+      !snapshot || !Array.isArray(snapshot.poses) || snapshot.poses.length !== count
+      || !Array.isArray(snapshot.bonds) || !validStats
+      || typeof snapshot.viewRadius !== 'number' || !Number.isFinite(snapshot.viewRadius)
+      || !snapshot.poses.every(pose => pose
+        && finiteTuple((pose as { position?: unknown }).position, 3)
+        && finiteTuple((pose as { rotation?: unknown }).rotation, 4))
+      || !snapshot.bonds.every(bond => bond
+        && Number.isInteger(bond.a) && Number.isInteger(bond.b)
+        && bond.a >= 0 && bond.a < count && bond.b >= 0 && bond.b < count
+        && Number.isInteger(bond.faceA) && bond.faceA >= 0
+        && Number.isInteger(bond.faceB) && bond.faceB >= 0
+        && (bond.fullFace === undefined || typeof bond.fullFace === 'boolean')
+        && (bond.nearbyContact === undefined || typeof bond.nearbyContact === 'boolean'))
+    ) throw new Error(`Invalid snapshot geometry in single-shape packing "${item.name}". Nothing was imported.`);
+    seen.add(item.id);
+    out.push(item as SavedPacking);
+  }
+  return out;
+}
+
+/** Strictly validates mixed-packing data and rejects duplicate IDs. */
+function validateMixedPackings(value: unknown): SavedMixedPacking[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) throw new Error('Malformed mixed packing list in backup.');
+  const seen = new Set<string>();
+  const out: SavedMixedPacking[] = [];
+  for (const raw of value) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Invalid mixed packing entry.');
+    const item = raw as Partial<SavedMixedPacking>;
+    const snapshot = item.snapshot;
+    const selection = item.selection;
+    if (
+      typeof item.id !== 'string' || !item.id.trim() || seen.has(item.id)
+      || typeof item.name !== 'string' || typeof item.createdAt !== 'number' || !Number.isFinite(item.createdAt)
+      || !Array.isArray(selection) || !selection.length
+      || selection.some(entry => !entry || typeof entry.recipe !== 'string' || typeof entry.label !== 'string'
+        || !Number.isInteger(entry.count) || entry.count < 1 || entry.count > 200)
+      || !item.stretch
+      || ![item.stretch.x, item.stretch.y, item.stretch.z].every(Number.isFinite)
+      || (item.scaffold !== 'cubic' && item.scaffold !== 'fcc')
+      || typeof item.magnetism !== 'boolean'
+      || typeof item.signedPenetrationPercent !== 'number' || !Number.isFinite(item.signedPenetrationPercent)
+      || item.signedPenetrationPercent < -400 || item.signedPenetrationPercent > 100
+      || typeof item.requireFullFaces !== 'boolean'
+      || !Array.isArray(item.bodyRecipes) || item.bodyRecipes.some(recipe => typeof recipe !== 'string')
+      || !snapshot || !Array.isArray(snapshot.poses) || snapshot.poses.length < 2
+      || snapshot.poses.length > MAX_PACKING_BODIES || snapshot.poses.length !== item.bodyRecipes.length
+      || !Array.isArray(snapshot.bodyScales) || snapshot.bodyScales.length !== snapshot.poses.length
+      || !snapshot.bodyScales.every(scale => typeof scale === 'number' && Number.isFinite(scale) && scale > 0)
+      || !snapshot.stretch
+      || ![snapshot.stretch.x, snapshot.stretch.y, snapshot.stretch.z].every(Number.isFinite)
+      || selection.reduce((sum, entry) => sum + entry.count, 0) !== snapshot.poses.length
+      || !Array.isArray(snapshot.bonds)
+      || !snapshot.stats || !Number.isFinite(snapshot.stats.total) || typeof snapshot.stats.status !== 'string'
+      || typeof snapshot.viewRadius !== 'number' || !Number.isFinite(snapshot.viewRadius)
+      || !snapshot.poses.every(pose => pose
+        && finiteTuple((pose as { position?: unknown }).position, 3)
+        && finiteTuple((pose as { rotation?: unknown }).rotation, 4))
+      || !snapshot.bonds.every(bond => bond
+        && Number.isInteger(bond.a) && Number.isInteger(bond.b)
+        && bond.a >= 0 && bond.a < snapshot.poses.length
+        && bond.b >= 0 && bond.b < snapshot.poses.length
+        && Number.isInteger(bond.faceA) && Number.isInteger(bond.faceB))
+    ) throw new Error(`Invalid or duplicate mixed packing "${item.name ?? 'unknown'}". Nothing was imported.`);
+    seen.add(item.id);
+    out.push(item as SavedMixedPacking);
+  }
+  return out;
+}
+
+export async function exportGrahamBellStudioBackup(
+  palettes: GrahamBellPaletteSnapshot | undefined,
+): Promise<{ filename: string; objectCount: number }> {
+  const objects = await listObjectSet();
+  const objectSet = objects.length
+    ? JSON.parse(serializeObjectSet(objects, true))
+    : { format: 'AWL_OBJECT_SET_V1', includeGeometry: true, items: [] };
+  const text = JSON.stringify({
+    format: STUDIO_BACKUP_FORMAT,
+    exportedAt: new Date().toISOString(),
+    scope: {
+      app: 'graham-bell',
+      scopedBackup: true,
+      includesObjects: true,
+      includesGeometry: true,
+      includesPackings: true,
+      includesPalettes: Boolean(palettes),
+      includesStageArrangements: false,
+      includesTextures: false,
+      includesHistory: false,
+    },
+    objectSet,
+    packingSingle: readSavedPackings(),
+    packingMixed: readSavedMixedPackings(),
+    palettes: palettes ?? null,
+  }, null, 2);
+  if (new Blob([text]).size > MAX_BACKUP_BYTES) {
+    throw new Error('Scoped backup exceeds 50 MB. Export individual .glb objects instead.');
+  }
+  const filename = `graham-bell-scoped-backup-${new Date().toISOString().slice(0, 10)}.json`;
+  const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30_000);
+  return { filename, objectCount: objects.length };
+}
+
+export async function importGrahamBellStudioBackup(
+  text: string,
+  rebuildObject: (record: SavedObjectRecord) => Promise<SavedObjectRecord>,
+  onRestorePalettes?: (palettes: GrahamBellPaletteSnapshot) => void,
+): Promise<StudioImportReport> {
+  if (new Blob([text]).size > MAX_BACKUP_BYTES) throw new Error('Backup file is larger than 50 MB.');
+  let parsed: Record<string, unknown>;
+  try {
+    const value: unknown = JSON.parse(text);
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error();
+    parsed = value as Record<string, unknown>;
+  } catch {
+    throw new Error('The backup file is not valid JSON.');
+  }
+  if (parsed.format !== STUDIO_BACKUP_FORMAT) {
+    throw new Error('Not a Graham Bell scoped backup (expected AWL_GRAHAM_BELL_STUDIO_V1).');
+  }
+  if (!parsed.objectSet || typeof parsed.objectSet !== 'object' || Array.isArray(parsed.objectSet)) {
+    throw new Error('Malformed or missing objectSet section. Nothing was imported.');
+  }
+  const objectSet = parsed.objectSet as { format?: unknown; items?: unknown };
+  if (objectSet.format !== 'AWL_OBJECT_SET_V1' || !Array.isArray(objectSet.items) || objectSet.items.length > 200) {
+    throw new Error('Invalid objectSet format or item count. Nothing was imported.');
+  }
+  const objectSetJson = objectSet.items.length ? JSON.stringify(objectSet) : null;
+  if (objectSetJson) parseObjectSetJson(objectSetJson);
+
+  // Validate the complete payload and calculate append-only capacity before writing anything.
+  const single = validateSinglePackings(parsed.packingSingle);
+  const mixed = validateMixedPackings(parsed.packingMixed);
+  const palettes = parsed.palettes == null ? null : validatePaletteSnapshot(parsed.palettes);
+  const existingSingle = readSavedPackings();
+  const existingSingleIds = new Set(existingSingle.map(item => item.id));
+  const newSingle = single.filter(item => !existingSingleIds.has(item.id));
+  const singleToAdd = newSingle.slice(0, Math.max(0, MAX_SINGLE_PACKINGS - existingSingle.length));
+  const existingMixed = readSavedMixedPackings();
+  const existingMixedIds = new Set(existingMixed.map(item => item.id));
+  const newMixed = mixed.filter(item => !existingMixedIds.has(item.id));
+  const mixedToAdd = newMixed.slice(0, Math.max(0, MAX_MIXED_PACKINGS - existingMixed.length));
+  const warnings: string[] = [];
+
+  // Imported object IDs are regenerated; existing local objects are never overwritten.
+  const importedObjects = objectSetJson
+    ? await importObjectSetFromJson(objectSetJson, rebuildObject)
+    : [];
+  let singleAdded = 0;
+  if (singleToAdd.length) {
+    try {
+      writeSavedPackings([...existingSingle, ...singleToAdd]);
+      singleAdded = singleToAdd.length;
+    } catch {
+      warnings.push('Single-shape packings could not be written to browser storage.');
+    }
+  }
+  let mixedAdded = 0;
+  if (mixedToAdd.length) {
+    try {
+      writeSavedMixedPackings([...existingMixed, ...mixedToAdd]);
+      mixedAdded = mixedToAdd.length;
+    } catch {
+      warnings.push('Mixed packings could not be written to browser storage.');
+    }
+  }
+  const singleSkipped = newSingle.length - singleToAdd.length;
+  const mixedSkipped = newMixed.length - mixedToAdd.length;
+  if (singleSkipped) warnings.push(`Skipped ${singleSkipped} single packing(s) to preserve existing saves.`);
+  if (mixedSkipped) warnings.push(`Skipped ${mixedSkipped} mixed packing(s) to preserve existing saves.`);
+  if (palettes && onRestorePalettes) onRestorePalettes(palettes);
+  return {
+    objectsImported: importedObjects.length,
+    singlePackingsAdded: singleAdded,
+    singlePackingsSkipped: singleSkipped,
+    mixedPackingsAdded: mixedAdded,
+    mixedPackingsSkipped: mixedSkipped,
+    palettesRestored: Boolean(palettes && onRestorePalettes),
+    warnings,
+  };
+}
+
+=== END FILE: artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/studioBackup.ts ===
+
+=== FILE: artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/types.ts | 962 bytes | SHA-256 331cfd7618cb5c360def12e82bb01ba2175bbba7ba6ca31f9e53f230c0a4c245 ===
+export type CageKind = 'line' | 'triangle' | 'ring' | 'tetrahedron' | 'cube' | 'rhombic';
+export type WorkshopCruncherMode = import('./conwayCruncher').CruncherMode | import('./orderFinder').OrderFinderMode;
+
+export interface WorkshopInput {
+  sources: { recipe: string; weight: number }[];
+  stretch: [number, number, number];
+  resolution: number;
+  smooth: number;
+  cruncherMode?: WorkshopCruncherMode;
+  targetFaces?: number;
+  biomorphicConfig?: import('./biomorphicWarp').BiomorphicConfig;
+}
+
+export interface WorkshopMesh {
+  positions: Float32Array;
+  resolution: number;
+  triangleCount: number;
+  sourceNames: string[];
+}
+
+/** Phase-two plug: grid construction and surface extraction do not depend on this rule. */
+export interface SdfBlender {
+  readonly name: string;
+  blend(grids: readonly Float32Array[], weights: readonly number[]): Float32Array;
+}
+
+export interface SdfVolume {
+  values: Float32Array;
+  resolution: number;
+  extent: number;
+}
+
+=== END FILE: artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/types.ts ===
+
+=== FILE: artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/volume.ts | 5032 bytes | SHA-256 9efa32ab1d23bcc95d5141c5dd550f20eb919ee9dd920164e1e4a9652cada3ea ===
+import { Box3, BufferGeometry, DoubleSide, Float32BufferAttribute, Ray, Vector3 } from 'three';
+import { MeshBVH } from 'three-mesh-bvh';
+import type { SdfVolume } from './types';
+
+export const GRID_EXTENT = 1.4;
+export const abortError = () => Object.assign(new Error('Calculation superseded.'), { name: 'AbortError' });
+
+/** Normalize a source without changing its XYZ stretch proportions. All fields share one world domain. */
+export function prepareSource(
+  triangles: Float32Array,
+  stretch: [number, number, number],
+  stretchBaked = false,
+): BufferGeometry {
+  if (!triangles.length || triangles.length % 9) throw new Error('The source must contain complete triangles.');
+  const box = new Box3();
+  const point = new Vector3();
+  for (let i = 0; i < triangles.length; i += 3) box.expandByPoint(point.fromArray(triangles, i));
+  const center = box.getCenter(new Vector3());
+  const size = box.getSize(new Vector3());
+  const scale = 1.35 / Math.max(size.x, size.y, size.z, 1e-8);
+  const factors = stretchBaked ? [1, 1, 1] : stretch;
+  if (factors.some(v => !Number.isFinite(v) || v <= 0)) throw new Error('Stretch must be positive.');
+  const fit = Math.max(1, ...factors);
+  const positions = new Float32Array(triangles.length);
+  for (let i = 0; i < triangles.length; i += 3) {
+    positions[i] = (triangles[i] - center.x) * scale * factors[0] / fit;
+    positions[i + 1] = (triangles[i + 1] - center.y) * scale * factors[1] / fit;
+    positions[i + 2] = (triangles[i + 2] - center.z) * scale * factors[2] / fit;
+  }
+  // Even/odd signing needs a closed surface. Check welded edge incidences, not duplicated render vertices.
+  const edges = new Map<string, number>();
+  const key = (offset: number) => [0, 1, 2].map(axis => Math.round(positions[offset + axis] * 1e5)).join(',');
+  for (let i = 0; i < positions.length; i += 9) {
+    const vertices = [key(i), key(i + 3), key(i + 6)];
+    if (new Set(vertices).size !== 3) throw new Error('Source contains degenerate triangles; choose a different solid.');
+    for (let e = 0; e < 3; e++) {
+      const a = vertices[e], b = vertices[(e + 1) % 3];
+      const edge = a < b ? `${a}|${b}` : `${b}|${a}`;
+      edges.set(edge, (edges.get(edge) ?? 0) + 1);
+    }
+  }
+  if ([...edges.values()].some(count => count !== 2)) {
+    throw new Error('This source is open or non-manifold. Choose a closed individual solid for phase one.');
+  }
+  return new BufferGeometry().setAttribute('position', new Float32BufferAttribute(positions, 3));
+}
+
+/** Closest-surface distances plus parity scanlines: works independently of triangle winding. */
+export async function sampleSignedVolume(
+  geometry: BufferGeometry,
+  resolution: number,
+  checkCancelled: () => boolean = () => false,
+  onProgress: (fraction: number) => void = () => {},
+): Promise<SdfVolume> {
+  const n = resolution;
+  const extent = GRID_EXTENT;
+  const step = extent * 2 / n;
+  // The monorepo also hosts an older Three.js app. BVH's declarations resolve
+  // that app's hoisted @types/three, although this package runs Three 0.187.
+  // Bridge only the compatible query inputs at this library boundary.
+  const bvh = new MeshBVH(geometry as unknown as ConstructorParameters<typeof MeshBVH>[0], { targetLeafSize: 8 });
+  const values = new Float32Array(n * n * n);
+  const query = new Vector3();
+  const ray = new Ray(new Vector3(), new Vector3(1, 0, 0));
+  const target = { point: new Vector3(), distance: 0, faceIndex: 0 };
+  for (let z = 0; z < n; z++) {
+    if (checkCancelled()) throw abortError();
+    for (let y = 0; y < n; y++) {
+      // Tiny shared jitter avoids double counting coplanar triangle seams on the scanline.
+      const py = (y - n / 2) * step + step * 0.000173;
+      const pz = (z - n / 2) * step + step * 0.000317;
+      ray.origin.set(-extent * 2, py, pz);
+      const hits = bvh.raycast(ray as unknown as Parameters<MeshBVH['raycast']>[0], DoubleSide)
+        .sort((a, b) => a.distance - b.distance);
+      const crossings: number[] = [];
+      for (const hit of hits) {
+        if (!crossings.length || hit.distance - crossings[crossings.length - 1] > 1e-6) crossings.push(hit.distance);
+      }
+      let crossing = 0;
+      for (let x = 0; x < n; x++) {
+        const px = (x - n / 2) * step;
+        while (crossing < crossings.length && crossings[crossing] < px + extent * 2) crossing++;
+        query.set(px, py, pz);
+        const closest = bvh.closestPointToPoint(
+          query as unknown as Parameters<MeshBVH['closestPointToPoint']>[0],
+          target as unknown as NonNullable<Parameters<MeshBVH['closestPointToPoint']>[1]>,
+        );
+        if (!closest || !Number.isFinite(closest.distance)) throw new Error('Could not evaluate the source distance.');
+        values[x + y * n + z * n * n] = closest.distance * (crossing % 2 ? -1 : 1);
+      }
+    }
+    onProgress((z + 1) / n);
+    // Let worker cancellation/new-request messages be processed between slices.
+    await new Promise(resolve => setTimeout(resolve, 0));
+  }
+  return { values, extent, resolution: n };
+}
+
+=== END FILE: artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/volume.ts ===
+
+=== FILE: artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/workshop.worker.ts | 5972 bytes | SHA-256 2b0d3e967770461ee2be0568d4ed7a9a84671b6fd3591470a78eb60fa193dc64 ===
+/// <reference lib="webworker" />
+import { buildPolyhedronRenderData } from '../polyhedronAdapter';
+import { defaultBlender, smoothVolume } from './blender';
+import { extractSurface } from './extract';
+import { runConwayCruncher } from './conwayCruncher';
+import { runSafeOrderFinder } from './orderMeshSafety';
+import { applyBiomorphicVolume } from './biomorphicVolume';
+import { prepareSource, sampleSignedVolume, abortError } from './volume';
+import type { SdfVolume, WorkshopInput } from './types';
+
+const scope = self as unknown as DedicatedWorkerGlobalScope;
+const cache = new Map<string, { volume: SdfVolume; name: string }>();
+let cacheBytes = 0;
+let currentId = 0;
+
+scope.onmessage = async (event: MessageEvent<{ id: number; type: 'generate' | 'cancel'; input?: WorkshopInput }>) => {
+  const { id, type, input } = event.data;
+  if (type === 'cancel') {
+    if (currentId === id) currentId = -1;
+    return;
+  }
+  currentId = id;
+  if (!input) return;
+  const cancelled = () => currentId !== id;
+  const progress = (message: string) => scope.postMessage({ id, type: 'progress', message });
+  try {
+    const resolution = Math.round(input.resolution);
+    if (resolution < 24 || resolution > 64) throw new Error('Grid resolution must be 24–64.');
+    const sources = input.sources.filter(source => source.weight > 0);
+    if (!sources.length || sources.length > 14) throw new Error('Enable 1–14 shape nodes.');
+    const grids: Float32Array[] = [], names: string[] = [], weights: number[] = [];
+    for (let i = 0; i < sources.length; i++) {
+      if (cancelled()) throw abortError();
+      const source = sources[i];
+      const key = JSON.stringify([source.recipe, input.stretch, resolution]);
+      let entry = cache.get(key);
+      if (!entry) {
+        progress(`Preparing ${source.recipe} (${i + 1}/${sources.length})`);
+        const data = buildPolyhedronRenderData(source.recipe);
+        const geometry = prepareSource(data.fillPositions, input.stretch, data.stretchBaked);
+        try {
+          const volume = await sampleSignedVolume(geometry, resolution, cancelled, fraction => {
+            progress(`${data.name}: ${Math.round(fraction * 100)}% · shape ${i + 1}/${sources.length}`);
+          });
+          entry = { volume, name: data.name };
+          while (cacheBytes + volume.values.byteLength > 24 * 1024 * 1024 && cache.size) {
+            const firstKey = cache.keys().next().value!;
+            cacheBytes -= cache.get(firstKey)!.volume.values.byteLength;
+            cache.delete(firstKey);
+          }
+          cache.set(key, entry);
+          cacheBytes += volume.values.byteLength;
+        } finally {
+          geometry.dispose();
+        }
+      }
+      grids.push(entry.volume.values);
+      names.push(entry.name);
+      weights.push(source.weight);
+    }
+    if (cancelled()) throw abortError();
+    progress('Blending fields and extracting the surface…');
+    const baseVolume = smoothVolume({
+      values: defaultBlender.blend(grids, weights),
+      resolution,
+      extent: 1.4,
+    }, input.smooth);
+    const volume = await applyBiomorphicVolume(baseVolume, input.biomorphicConfig, cancelled, progress);
+    if (cancelled()) throw abortError();
+    if (input.cruncherMode === 'planeHunter') {
+      // Keep a one-voxel outside shell for this helper so a surface that
+      // reaches the sampled grid edge does not exit Marching Cubes open.
+      const n = volume.resolution;
+      const values = volume.values;
+      for (let z = 0; z < n; z++) {
+        for (let y = 0; y < n; y++) {
+          for (let x = 0; x < n; x++) {
+            if (x === 0 || x === n - 1 || y === 0 || y === n - 1 || z === 0 || z === n - 1) {
+              const index = x + y * n + z * n * n;
+              if (values[index] <= 0.05) values[index] = 0.05;
+            }
+          }
+        }
+      }
+    }
+    const mesh = extractSurface(volume, names);
+    if (input.cruncherMode && input.cruncherMode !== 'off') {
+      progress('Crunching the surface…');
+      const n = volume.resolution;
+      // The existing grid samples (i - n/2) * 2*extent/n.
+      const sample = (x: number, y: number, z: number): number => {
+        const coords = [x, y, z].map(value => Math.max(0, Math.min(n - 1, value * n / (2 * volume.extent) + n / 2)));
+        const [ix, iy, iz] = coords.map(Math.floor);
+        const [fx, fy, fz] = coords.map((value, i) => value - [ix, iy, iz][i]);
+        let value = 0;
+        for (let dz = 0; dz <= 1; dz++) for (let dy = 0; dy <= 1; dy++) for (let dx = 0; dx <= 1; dx++) {
+          value += volume.values[Math.min(ix + dx, n - 1) + Math.min(iy + dy, n - 1) * n + Math.min(iz + dz, n - 1) * n * n]
+            * (dx ? fx : 1 - fx) * (dy ? fy : 1 - fy) * (dz ? fz : 1 - fz);
+        }
+        return value;
+      };
+      const inputMesh = {
+        positions: mesh.positions,
+        indices: Uint32Array.from({ length: mesh.positions.length / 3 }, (_, i) => i),
+      };
+      const crunched = input.cruncherMode === 'planeHunter' || input.cruncherMode === 'vertexClustering'
+        ? runSafeOrderFinder(inputMesh, {
+          mode: input.cruncherMode,
+          targetFaces: input.targetFaces ?? 96,
+        })
+        : runConwayCruncher(inputMesh, {
+        mode: input.cruncherMode,
+        targetFaces: input.targetFaces ?? 96,
+        boundRadius: volume.extent,
+        evaluateSdf: sample,
+      });
+      // Preview and stage already consume non-indexed triangles.
+      mesh.positions = new Float32Array(crunched.indices.length * 3);
+      crunched.indices.forEach((index, i) => {
+        mesh.positions.set(crunched.positions.subarray(index * 3, index * 3 + 3), i * 3);
+      });
+      mesh.triangleCount = crunched.indices.length / 3;
+    }
+    if (!cancelled()) scope.postMessage({ id, type: 'result', mesh }, [mesh.positions.buffer]);
+  } catch (error) {
+    if (!cancelled()) scope.postMessage({ id, type: 'error', message: error instanceof Error ? error.message : String(error) });
+  }
+};
+
+=== END FILE: artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/workshop.worker.ts ===
+
+=== END OF PART 8 OF 12 ===

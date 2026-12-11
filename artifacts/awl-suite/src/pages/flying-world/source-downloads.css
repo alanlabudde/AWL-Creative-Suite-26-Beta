@@ -1,0 +1,55 @@
+.fw-source-downloads {
+  position: absolute;
+  top: max(10px, env(safe-area-inset-top));
+  right: max(10px, env(safe-area-inset-right));
+  z-index: 1401;
+  font: 13px/1.45 system-ui, sans-serif;
+  color: #edf4f2;
+}
+
+.fw-source-downloads summary,
+.fw-source-panel button {
+  min-height: 40px;
+  padding: 8px 13px;
+  border: 1px solid #899c9c;
+  border-radius: 8px;
+  background: #203737;
+  color: #fff;
+  cursor: pointer;
+}
+
+.fw-source-downloads summary { width: fit-content; margin-left: auto; }
+.fw-source-downloads summary:focus-visible,
+.fw-source-panel :focus-visible { outline: 2px solid #b8f6e7; outline-offset: 3px; }
+.fw-source-panel {
+  width: min(350px, calc(100vw - 24px));
+  max-height: calc(100dvh - 70px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  margin-top: 6px;
+  padding: 16px;
+  background: #142828;
+  border: 1px solid #899c9c;
+  border-radius: 10px;
+  box-shadow: 0 8px 28px #0006;
+}
+.fw-source-panel p { margin: 10px 0; }
+.fw-source-panel small { color: #bfd0cc; }
+.fw-source-file {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 7px 10px;
+  padding: 12px 0;
+  border-bottom: 1px solid #ffffff26;
+}
+.fw-source-file > span { grid-column: 1 / -1; font-weight: 650; }
+.fw-source-file a { color: #b8f6e7; padding: 9px 0; }
+.fw-source-file button:disabled { opacity: .5; cursor: wait; }
+.fw-source-status:empty { display: none; }
+
+/* Keep the existing Settings button beside Source, not on top of it. */
+.flying-world-page .fw-drawer-tab {
+  right: max(100px, calc(env(safe-area-inset-right) + 100px));
+}

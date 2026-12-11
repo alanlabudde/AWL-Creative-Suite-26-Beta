@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="color-scheme" content="light dark"><title>Graham Bell — Second-Half Files</title>
+<style>
+:root{color-scheme:light dark;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}*{box-sizing:border-box}body{margin:0;background:#101c22;color:#eef4ed}main{max-width:1100px;margin:auto;padding:max(18px,env(safe-area-inset-top)) 16px max(18px,env(safe-area-inset-bottom))}h1{font-size:clamp(22px,5vw,30px);margin:0 0 8px}p,li{line-height:1.45;color:#c7d5d1}select,button,.download{min-height:46px;border:1px solid #799c91;border-radius:10px;padding:0 14px;font:600 14px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#f5f8ed;background:#243c43}select{width:100%;margin:10px 0}.actions{display:flex;flex-wrap:wrap;gap:9px;margin:12px 0}button,.download{display:inline-flex;align-items:center;justify-content:center;text-decoration:none}button:disabled{opacity:.5}.primary{background:#f0d17a;color:#12252a;border-color:#f0d17a}#status{min-height:24px;color:#f0d17a;font-weight:600}textarea{width:100%;height:min(58vh,700px);min-height:330px;padding:12px;border-radius:10px;border:1px solid #526c70;background:#0a1217;color:#e9f0e9;font:12px/1.45 ui-monospace,monospace;white-space:pre;overflow:auto;-webkit-overflow-scrolling:touch}ul{padding-left:22px}a{color:#f0d17a;overflow-wrap:anywhere}.caption{font-size:13px}
+</style></head><body><main>
+<h1>Graham Bell — Second-Half Files</h1>
+<p>These smaller continuation files contain the source Gemini said it did not receive. Select a part to preview, copy, download, or share/save to Files. For Gemini, send one focused part at a time.</p>
+<label for="part">Choose a part</label><select id="part"><option value="01-flying-world-page-and-giraffe.txt">Part 1: Flying World page + both Giraffe Mode files (61,669 bytes)</option>
+<option value="02-surface-editor-core.txt">Part 2: Surface Editor root-level files, including index.tsx and SurfaceRenderer.ts (704,942 bytes)</option>
+<option value="03-sdf-workshop.txt">Part 3: Complete Surface Editor sdf-workshop/ directory (239,621 bytes)</option>
+<option value="04-packing-and-solver.txt">Part 4: Complete Surface Editor packing/ directory plus its shared packing solver (109,239 bytes)</option>
+<option value="05-vendored-surface-editor.txt">Part 5: Complete Surface Editor vendor/ directory, including notices and license files (307,600 bytes)</option>
+<option value="06-shared-app-imports.txt">Part 6: Local app files imported by the supplied source trees (30,806 bytes)</option></select>
+<div class="actions"><button id="copy" class="primary" disabled>Copy this part</button><button id="share" disabled>Share / Save to Files</button><a id="download" class="download" href="01-flying-world-page-and-giraffe.txt" download>Download this part</a></div>
+<p id="status" role="status" aria-live="polite">Loading selected part…</p>
+<p class="caption">On iPad, choose “Share / Save to Files,” then “Save to Files.” If sharing is unavailable, use Download this part. The list below also links directly to every text file.</p>
+<textarea id="text" readonly spellcheck="false" aria-label="Selected handoff part"></textarea>
+<h2>Direct downloads</h2><p><a href="00-index.txt" download>Download the index and receipt checklist</a></p><ul><li><a href="01-flying-world-page-and-giraffe.txt" download>01-flying-world-page-and-giraffe.txt</a> — 61,669 bytes</li>
+<li><a href="02-surface-editor-core.txt" download>02-surface-editor-core.txt</a> — 704,942 bytes</li>
+<li><a href="03-sdf-workshop.txt" download>03-sdf-workshop.txt</a> — 239,621 bytes</li>
+<li><a href="04-packing-and-solver.txt" download>04-packing-and-solver.txt</a> — 109,239 bytes</li>
+<li><a href="05-vendored-surface-editor.txt" download>05-vendored-surface-editor.txt</a> — 307,600 bytes</li>
+<li><a href="06-shared-app-imports.txt" download>06-shared-app-imports.txt</a> — 30,806 bytes</li></ul>
+</main><script>
+(()=>{const select=document.getElementById('part'),area=document.getElementById('text'),status=document.getElementById('status'),copy=document.getElementById('copy'),share=document.getElementById('share'),download=document.getElementById('download');let content='';
+async function load(){copy.disabled=true;share.disabled=true;status.textContent='Loading selected part…';try{const r=await fetch('./'+select.value,{cache:'no-store'});if(!r.ok)throw new Error('HTTP '+r.status);content=await r.text();area.value=content;download.href=select.value;download.download=select.value;copy.disabled=false;share.disabled=false;status.textContent='Ready — '+new Blob([content]).size.toLocaleString()+' bytes loaded.'}catch(e){area.value='';status.textContent='Could not load this part ('+e.message+'). Use its direct download link below.'}}
+select.addEventListener('change',load);copy.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(content);status.textContent='Copied the complete selected part.'}catch{area.focus();area.select();status.textContent=document.execCommand('copy')?'Copied the complete selected part.':'Copy was blocked; text is selected for browser-menu copy.'}});
+share.addEventListener('click',async()=>{const f=new File([content],select.value,{type:'text/plain;charset=utf-8'});try{if(navigator.share&&navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({title:select.options[select.selectedIndex].text,files:[f]});status.textContent='Share sheet opened; choose Save to Files.'}else{download.click();status.textContent='Download started; find the text file in Files or browser downloads.'}}catch(e){status.textContent=e.name==='AbortError'?'Sharing canceled; part is still available below.':'Sharing unavailable; use Download this part.'}});void load()})();
+</script></body></html>

@@ -1,0 +1,618 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+  <!-- Google tag (gtag.js) -->
+  <script async src="https://www.googletagmanager.com/gtag/js?id=G-M8NH66GQTX"></script>
+  <script>
+    window.dataLayer = window.dataLayer || [];
+    function gtag(){dataLayer.push(arguments);}
+    gtag('js', new Date());
+
+    gtag('config', 'G-M8NH66GQTX');
+  </script>
+
+  <meta charset="utf-8">
+  <meta http-equiv="x-ua-compatible" content="ie=edge">
+
+  <title>Reaction-Diffusion Playground</title>
+
+  <meta name="description" content="Interactive simulation with organic patterns and behaviors emerging naturally from two chemicals as they are mixed together.">
+  <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
+
+  <!-- Facebook OG -->
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://jasonwebb.github.io/reaction-diffusion-playground/">
+  <meta property="og:title" content="Reaction-Diffusion Playground">
+  <meta property="og:image" content="https://raw.githubusercontent.com/jasonwebb/reaction-diffusion-playground/master/images/social-media-preview.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="628">
+  <meta property="og:description" content="Interactive simulation with organic patterns and behaviors emerging naturally from two chemicals as they are mixed together.">
+  <meta property="og:locale" content="en_US">
+
+  <!-- Twitter card -->
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:creator" content="@jasonwebb">
+  <meta name="twitter:title" content="Reaction-Diffusion Playground">
+  <meta name="twitter:description" content="Interactive simulation with organic patterns and behaviors emerging naturally from two chemicals as they are mixed together.">
+  <meta name="twitter:image" content="https://raw.githubusercontent.com/jasonwebb/reaction-diffusion-playground/master/images/social-media-preview.jpg">
+
+  <link rel="stylesheet" href="https://stackpath.bootstrapcdn.com/font-awesome/4.7.0/css/font-awesome.min.css">
+  <link rel="stylesheet" href="css/map-dialog.css">
+  <link rel="stylesheet" href="css/corner-links.css">
+  <link rel="stylesheet" href="css/stats.css">
+  <link rel="stylesheet" href="css/effects-panel.css">
+
+  <style>
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  html,
+  body {
+    width: 100%;
+    min-height: 100%;
+  }
+
+  body {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    height: 100vh;
+    height: 100dvh;
+    overflow: hidden;
+    background: radial-gradient(circle, rgb(10,10,10) 20%, rgb(20,20,20) 100%);
+  }
+
+  /* Tweakpane's default panel can run underneath the mobile browser chrome
+     and has no dependable scroll viewport on iPad. Keep it in the visible
+     dynamic viewport and make the panel itself the vertical scroll surface. */
+  .tp-dfwv {
+    --awl-pane-top: max(8px, env(safe-area-inset-top));
+    --awl-pane-bottom: max(8px, env(safe-area-inset-bottom));
+    position: fixed !important;
+    top: var(--awl-pane-top) !important;
+    right: max(8px, env(safe-area-inset-right)) !important;
+    bottom: var(--awl-pane-bottom) !important;
+    z-index: 900 !important;
+    width: 350px !important;
+    max-width: calc(100vw - 16px) !important;
+    max-height: calc(100vh - var(--awl-pane-top) - var(--awl-pane-bottom)) !important;
+    max-height: calc(100dvh - var(--awl-pane-top) - var(--awl-pane-bottom)) !important;
+    overflow-x: hidden !important;
+    overflow-y: auto !important;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+    touch-action: pan-y !important;
+    pointer-events: auto;
+  }
+
+  .tp-dfwv * {
+    touch-action: pan-y;
+  }
+
+  /* Keep the canvas below the controls and prevent its pointer handler from
+     competing with a finger that starts inside the pane. */
+  #container {
+    position: relative;
+    z-index: 0;
+  }
+
+  .tp-lblv_v { width: 250px !important; }
+
+  canvas { display: block; }
+
+  @media (max-width: 700px) {
+    .tp-dfwv {
+      width: min(350px, calc(100vw - 16px)) !important;
+    }
+  }
+
+  /* AWL export control: kept outside the original Tweakpane UI so the
+     original Playground controls remain untouched. */
+  #awl-export-bar {
+    position: fixed;
+    top: max(10px, env(safe-area-inset-top));
+    left: max(10px, env(safe-area-inset-left));
+    z-index: 1000;
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    font: 12px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  }
+
+  #awl-save-jpeg,
+  #awl-home-link {
+    min-height: 34px;
+    border: 1px solid rgba(74, 222, 128, .7);
+    border-radius: 4px;
+    padding: 7px 10px;
+    color: #bbf7d0;
+    background: rgba(5, 25, 15, .92);
+    box-shadow: 0 2px 12px rgba(0, 0, 0, .4);
+    text-decoration: none;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  #awl-save-jpeg:hover,
+  #awl-save-jpeg:focus-visible,
+  #awl-home-link:hover,
+  #awl-home-link:focus-visible {
+    background: rgba(10, 55, 30, .96);
+    outline: 2px solid rgba(134, 239, 172, .8);
+    outline-offset: 2px;
+  }
+
+  #awl-save-jpeg:disabled {
+    cursor: wait;
+    opacity: .7;
+  }
+
+  #awl-export-status {
+    color: rgba(220, 252, 231, .8);
+    text-shadow: 0 1px 3px #000;
+  }
+
+  #awl-transport-bar {
+    position: fixed;
+    top: max(56px, calc(env(safe-area-inset-top) + 56px));
+    right: max(10px, env(safe-area-inset-right));
+    z-index: 950;
+    display: flex;
+    gap: 4px;
+    align-items: center;
+    padding: 4px;
+    border: 1px solid rgba(148, 163, 184, .35);
+    border-radius: 6px;
+    background: rgba(15, 23, 42, .92);
+    box-shadow: 0 3px 16px rgba(0, 0, 0, .5);
+    font: 12px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  }
+
+  .awl-transport-button {
+    min-width: 38px;
+    min-height: 36px;
+    border: 1px solid rgba(148, 163, 184, .55);
+    border-radius: 4px;
+    padding: 7px 8px;
+    color: #e2e8f0;
+    background: rgba(30, 41, 59, .95);
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+  }
+
+  .tp-dfwv #awl-transport-bar {
+    position: relative;
+    top: auto;
+    right: auto;
+    z-index: auto;
+    width: 100%;
+    max-width: none;
+    margin: 4px 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .awl-transport-button:hover,
+  .awl-transport-button:focus-visible {
+    background: rgba(51, 65, 85, .98);
+    outline: 2px solid rgba(125, 211, 252, .8);
+    outline-offset: 1px;
+  }
+
+  .awl-transport-button:disabled {
+    color: #64748b;
+    background: rgba(30, 41, 59, .55);
+    border-color: rgba(100, 116, 139, .35);
+    cursor: not-allowed;
+    opacity: .55;
+  }
+
+  .awl-transport-button:disabled:hover,
+  .awl-transport-button:disabled:focus-visible {
+    background: rgba(30, 41, 59, .55);
+    outline: none;
+  }
+
+  #awl-transport-pause {
+    min-width: 74px;
+    color: #fff;
+    background: #dc2626;
+    border-color: #fecaca;
+  }
+
+  #awl-transport-focus {
+    color: #bae6fd;
+    border-color: rgba(56, 189, 248, .75);
+  }
+
+  body.awl-focus #awl-export-bar,
+  body.awl-focus .tp-dfwv,
+  body.awl-focus .corner-links,
+  body.awl-focus #stats-container,
+  body.awl-focus #map-dialog {
+    display: none !important;
+  }
+
+  body.awl-focus #awl-transport-bar {
+    top: max(10px, env(safe-area-inset-top));
+    right: max(10px, env(safe-area-inset-right));
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  body.awl-focus .awl-transport-button:not(#awl-transport-focus) {
+    display: none;
+  }
+
+  .awl-paused-button {
+    color: #fff !important;
+    background: #dc2626 !important;
+    border-color: #fecaca !important;
+    box-shadow: 0 0 14px rgba(239, 68, 68, .95),
+                inset 0 0 8px rgba(127, 29, 29, .7) !important;
+  }
+
+  .awl-native-overlay-input {
+    position: absolute !important;
+    inset: 0 !important;
+    z-index: 20 !important;
+    width: 100% !important;
+    height: 100% !important;
+    opacity: 0 !important;
+    cursor: pointer !important;
+  }
+  </style>
+</head>
+
+<body>
+  <div id="awl-export-bar" aria-label="AWL export controls">
+    <button id="awl-save-jpeg" type="button">💾 Save 2048px JPEG</button>
+    <a id="awl-home-link" href="/" title="Return to AWL Creative Suite">Home</a>
+    <span id="awl-export-status" role="status" aria-live="polite"></span>
+  </div>
+
+  <div id="awl-transport-bar" aria-label="Reaction Diffusion transport controls">
+    <button id="awl-transport-super-back" class="awl-transport-button" type="button" title="Super Back is reserved for later" disabled>⏮ Super Back</button>
+    <button id="awl-transport-back" class="awl-transport-button" type="button" title="Back is reserved for later" disabled>◀ Back</button>
+    <button id="awl-transport-pause" class="awl-transport-button" type="button" title="Pause or play the simulation">⏸ Pause</button>
+    <button id="awl-transport-forward" class="awl-transport-button" type="button" title="Advance one visible frame while paused">Forward ▶</button>
+    <button id="awl-transport-focus" class="awl-transport-button" type="button" title="Hide the interface and show the full pattern">⛶ Focus</button>
+  </div>
+
+  <!-- Container that the main ThreeJS canvas gets injected into. -->
+  <div id="container"></div>
+
+  <!-- Dialog popup containing parameter map. Bring it up using the "Pick parameter values from map" button on the right pane. -->
+  <div id="map-dialog" role="dialog" aria-modal="true" aria-label="Parameter map">
+    <div class="inner-panel">
+      <div class="title">Click anywhere on the map to set feed and kill rate values</div>
+      <button class="close-button" title="Close">
+        <span class="fa fa-times" aria-hidden="true"></span>
+        <span class="sr-only">Close</span>
+      </button>
+
+      <div class="image-container">
+        <img src="./images/karl-sims-parameter-map.png" alt="">
+      </div>
+    </div>
+  </div>
+
+  <!-- Github and other links in the bottom left corner. -->
+  <div class="corner-links">
+    <a href="https://github.com/jasonwebb/reaction-diffusion-playground" target="_blank" class="github-link" title="Github repo">
+      <span class="fa fa-github" aria-hidden="true"></span>
+      <span class="sr-only">Github repo</span>
+    </a>
+
+    <!-- <a href="#" class="about-link">What is this?</a> -->
+    <!-- <a href="#" class="credits-link">Credits</a> -->
+  </div>
+
+  <!-- Hidden canvas and image used to copy image pixel data into the main canvas. -->
+  <canvas id="buffer-canvas" style="display: none;"></canvas>
+  <img id="buffer-image" style="display: none;">
+
+  <!-- Visually-hidden file chooser used to load a local image for use as a style map. -->
+  <input type="file" id="style-map-chooser" accept="image/*" class="sr-only">
+
+  <!-- Visually-hidden file chooser for loading custom seed image. -->
+  <input type="file" id="seed-image-chooser" accept="image/*" class="sr-only">
+
+  <script src="dist/main.bundle.js"></script>
+  <script>
+    // AWL camera-roll export. This intentionally captures the current
+    // Playground state without changing its simulation or original UI.
+    (() => {
+      const button = document.getElementById('awl-save-jpeg');
+      const status = document.getElementById('awl-export-status');
+      const EXPORT_EDGE = 2048;
+
+      const setState = (label) => {
+        button.textContent = label;
+        status.textContent = '';
+      };
+
+      const resetButton = () => {
+        button.disabled = false;
+        setState('💾 Save 2048px JPEG');
+      };
+
+      button.addEventListener('click', () => {
+        const source = document.querySelector('#container canvas');
+        if (!source || !source.width || !source.height) {
+          setState('✗ Canvas unavailable');
+          setTimeout(resetButton, 2500);
+          return;
+        }
+
+        button.disabled = true;
+        setState('⏳ Preparing JPEG…');
+
+        // Give the label one frame to repaint before the canvas copy begins.
+        requestAnimationFrame(() => {
+          try {
+            const scale = EXPORT_EDGE / Math.max(source.width, source.height);
+            const exportCanvas = document.createElement('canvas');
+            exportCanvas.width = Math.max(1, Math.round(source.width * scale));
+            exportCanvas.height = Math.max(1, Math.round(source.height * scale));
+
+            const ctx = exportCanvas.getContext('2d');
+            ctx.fillStyle = '#000';
+            ctx.fillRect(0, 0, exportCanvas.width, exportCanvas.height);
+            ctx.drawImage(source, 0, 0, exportCanvas.width, exportCanvas.height);
+
+            exportCanvas.toBlob(async (blob) => {
+              if (!blob) throw new Error('JPEG conversion failed');
+
+              const filename = 'reaction-diffusion-2048px-' +
+                new Date().toISOString().replace(/[:.]/g, '-') + '.jpg';
+              const file = new File([blob], filename, { type: 'image/jpeg' });
+
+              try {
+                if (navigator.share &&
+                    (!navigator.canShare || navigator.canShare({ files: [file] }))) {
+                  await navigator.share({
+                    files: [file],
+                    title: 'Reaction Diffusion Playground'
+                  });
+                  setState('✓ Saved / shared');
+                } else {
+                  const url = URL.createObjectURL(blob);
+                  const link = document.createElement('a');
+                  link.href = url;
+                  link.download = filename;
+                  link.click();
+                  setState('✓ Downloaded');
+                  setTimeout(() => URL.revokeObjectURL(url), 3000);
+                }
+              } catch (error) {
+                // Dismissing the iPad share sheet is not an export failure.
+                if (error && error.name === 'AbortError') {
+                  setState('Share cancelled');
+                } else {
+                  console.error('Reaction Diffusion JPEG export:', error);
+                  setState('✗ Export failed');
+                }
+              } finally {
+                setTimeout(resetButton, 2500);
+              }
+            }, 'image/jpeg', 0.92);
+          } catch (error) {
+            console.error('Reaction Diffusion JPEG export:', error);
+            setState('✗ Export failed');
+            setTimeout(resetButton, 2500);
+          }
+        });
+      });
+    })();
+
+    // Compact transport controls for inspecting the first frames of a seed.
+    // The runtime keeps only one previous frame plus the current seed's
+    // initial frame; it does not record a session or finger drawings.
+    (() => {
+      const transport = window.__rdTransport;
+      const superBack = document.getElementById('awl-transport-super-back');
+      const back = document.getElementById('awl-transport-back');
+      const pause = document.getElementById('awl-transport-pause');
+      const forward = document.getElementById('awl-transport-forward');
+      const focus = document.getElementById('awl-transport-focus');
+
+      if (!transport || !superBack || !back || !pause || !forward || !focus) return;
+
+      const transportBar = document.getElementById('awl-transport-bar');
+      let menuParent = null;
+      let menuNextSibling = null;
+
+      const mountTransportInMenu = () => {
+        if (document.body.classList.contains('awl-focus')) return;
+        const pane = document.querySelector('.tp-dfwv');
+        if (!pane || !transportBar.contains(document.activeElement)) {
+          // Continue normally; the active-element check only prevents focus
+          // from being interrupted while Tweakpane rebuilds.
+        }
+
+        const presetLabel = pane && [...pane.querySelectorAll('*')]
+          .find((element) =>
+            element.children.length === 0 &&
+            element.textContent.trim() === 'Presets'
+          );
+        const presetRow = presetLabel &&
+          (presetLabel.closest('.tp-lblv') ||
+           presetLabel.parentElement.parentElement);
+
+        if (presetRow && presetRow.parentElement) {
+          menuParent = presetRow.parentElement;
+          menuNextSibling = presetRow.nextSibling;
+          menuParent.insertBefore(transportBar, menuNextSibling);
+        }
+      };
+
+      const moveTransportToFocus = () => {
+        document.body.appendChild(transportBar);
+      };
+
+      const syncPauseLabel = () => {
+        const isPaused = transport.paused;
+        pause.textContent = isPaused ? '▶ Play' : '⏸ Pause';
+        pause.title = isPaused ? 'Play the simulation' : 'Pause the simulation';
+        pause.classList.toggle('awl-paused-button', isPaused);
+      };
+
+      pause.addEventListener('click', () => {
+        transport.setPaused(!transport.paused);
+        syncPauseLabel();
+      });
+
+      superBack.addEventListener('click', () => {
+        transport.superBack();
+        syncPauseLabel();
+      });
+
+      back.addEventListener('click', () => {
+        transport.back();
+        syncPauseLabel();
+      });
+
+      forward.addEventListener('click', () => {
+        transport.forward();
+        syncPauseLabel();
+      });
+
+      focus.addEventListener('click', () => {
+        const enabled = document.body.classList.toggle('awl-focus');
+        if (enabled) moveTransportToFocus();
+        else mountTransportInMenu();
+        focus.textContent = enabled ? '↙ Exit Focus' : '⛶ Focus';
+        focus.title = enabled
+          ? 'Restore the controls'
+          : 'Hide the interface and show the full pattern';
+      });
+
+      syncPauseLabel();
+      mountTransportInMenu();
+      const menuObserver = new MutationObserver(() => {
+        if (!document.body.classList.contains('awl-focus') &&
+            !document.querySelector('.tp-dfwv #awl-transport-bar')) {
+          mountTransportInMenu();
+        }
+      });
+      menuObserver.observe(document.body, { childList: true, subtree: true });
+      setInterval(syncPauseLabel, 250);
+    })();
+
+    // Upgrade the original Tweakpane upload buttons in place. A native input
+    // sits over the original button, so Chrome on iPad receives a real file
+    // picker tap while the original handlers still receive the selected File.
+    (() => {
+      const uploadButtons = [
+        ['Load style map image', 'style-map-chooser', 'Style Map'],
+        ['Upload an image', 'seed-image-chooser', 'Seed Image']
+      ];
+
+      const forwardFile = (source, targetId, label, button) => {
+        const target = document.getElementById(targetId);
+        const file = source.files && source.files[0];
+        if (!file || !target) return;
+
+        try {
+          const transfer = new DataTransfer();
+          transfer.items.add(file);
+          target.value = '';
+          target.files = transfer.files;
+          target.dispatchEvent(new Event('change', { bubbles: true }));
+          button.title = label === 'Seed Image'
+            ? `Seed image loaded: ${file.name}. Press Restart with this pattern.`
+            : `Style Map loaded: ${file.name}.`;
+        } catch (error) {
+          console.error(`Unable to forward ${label} upload:`, error);
+          button.title = `${label} upload failed. Try another image.`;
+        }
+      };
+
+      const decorateUploadButton = (button, targetId, label) => {
+        if (button.dataset.awlNativeUpload === 'true') return;
+        button.dataset.awlNativeUpload = 'true';
+        button.style.position = 'relative';
+
+        const input = document.createElement('input');
+        input.type = 'file';
+        input.accept = 'image/*';
+        input.className = 'awl-native-overlay-input';
+        input.setAttribute('aria-label', label);
+        input.addEventListener('click', (event) => {
+          // Prevent the original Tweakpane click handler from opening its
+          // old hidden input as well.
+          event.stopPropagation();
+        });
+        input.addEventListener('change', () => {
+          forwardFile(input, targetId, label, button);
+        });
+        button.appendChild(input);
+      };
+
+      const scan = () => {
+        for (const [buttonText, targetId, label] of uploadButtons) {
+          const button = [...document.querySelectorAll('button')]
+            .find((candidate) =>
+              candidate.textContent.trim() === buttonText &&
+              candidate.dataset.awlNativeUpload !== 'true'
+            );
+          if (button) decorateUploadButton(button, targetId, label);
+        }
+      };
+
+      const observer = new MutationObserver(scan);
+      observer.observe(document.body, { childList: true, subtree: true });
+      scan();
+    })();
+
+    // The original Pause/play button is created dynamically by Tweakpane.
+    // Observe it so its real control becomes unmistakably red while paused.
+    (() => {
+      let paused = false;
+      let pauseButton = null;
+
+      const findPauseButton = () => [...document.querySelectorAll('button')]
+        .find((button) => button.textContent.includes('Pause/play'));
+
+      const decoratePauseButton = () => {
+        const button = findPauseButton();
+        if (!button || button === pauseButton) return;
+        pauseButton = button;
+        button.addEventListener('click', () => {
+          paused = !paused;
+          updatePauseButton();
+        });
+        updatePauseButton();
+      };
+
+      const updatePauseButton = () => {
+        if (!pauseButton) return;
+        pauseButton.classList.toggle('awl-paused-button', paused);
+        pauseButton.textContent = paused
+          ? '▶ PAUSED — tap to play'
+          : '⏸ Pause/play';
+      };
+
+      document.addEventListener('keydown', (event) => {
+        if (event.key === ' ') {
+          paused = !paused;
+          updatePauseButton();
+        }
+      });
+
+      const observer = new MutationObserver(decoratePauseButton);
+      observer.observe(document.body, { childList: true, subtree: true });
+      decoratePauseButton();
+    })();
+  </script>
+</body>
+</html>

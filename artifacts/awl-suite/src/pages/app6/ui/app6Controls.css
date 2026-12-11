@@ -1,0 +1,30 @@
+/* Black-out cause: the app is not under .dark, so shadcn Buttons resolved light tokens
+   (transparent outline bg, black 10% --button-outline border, black --elevate overlays,
+   dark --primary) on a near-black panel. Fix: scope dark-friendly theme vars to the panel and
+   leave each control's own explicit Tailwind state colors (active Draw, etc.) untouched. */
+.a6-panel {
+  background: #1d1a17 !important; color: #f1e8d8 !important;
+  --button-outline: rgba(246, 231, 200, .35);
+  --elevate-1: rgba(255, 240, 210, .08);
+  --elevate-2: rgba(255, 240, 210, .16);
+  --primary: 38 78% 60%;
+  --primary-foreground: 28 20% 12%;
+  --primary-border: hsl(38 78% 70%);
+  --secondary: 188 48% 36%;
+  --secondary-foreground: 45 80% 96%;
+  --secondary-border: hsl(188 50% 55%);
+  --destructive: 8 60% 38%;
+  --destructive-foreground: 20 100% 94%;
+  --ring: 38 78% 60%;
+  --input: 30 12% 40%;
+}
+.a6-panel select { background-color: #3a332b; color: #f6e7c8; border-color: #7a664c; }
+.a6-panel input[type="range"] { accent-color: #e8b04a; }
+
+/* Toolbar: own buttons only. */
+.a6-bar button { background-color: #3a332b; color: #f6e7c8; border: 1px solid #7a664c; }
+.a6-bar button:hover:not(:disabled) { background-color: #4b4136; }
+.a6-bar button[aria-pressed="true"] { background-color: #e8b04a; color: #231f1b; border-color: #f6d48a; }
+.a6-bar button:disabled { background-color: #2a2622; color: #8f8576; border-color: #4a4239; cursor: not-allowed; }
+.a6-bar .a6-primary { background-color: #f0c060; color: #231f1b; border-color: #f6d48a; }
+.a6-bar .a6-danger { background-color: #6b2a20; color: #ffe2d6; border-color: #c46a52; }

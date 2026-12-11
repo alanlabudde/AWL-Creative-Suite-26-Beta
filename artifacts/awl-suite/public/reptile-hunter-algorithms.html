@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Reptile Hunter — Algorithm Reference</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #0d1117; color: #c9d1d9; font-family: "Segoe UI", Arial, sans-serif; padding: 24px; }
+  h1 { font-size: 18px; font-weight: 700; color: #f0f6fc; margin-bottom: 4px; }
+  p  { font-size: 13px; color: #8b949e; margin-bottom: 16px; }
+  #toolbar { display: flex; gap: 10px; margin-bottom: 12px; align-items: center; }
+  button {
+    padding: 8px 20px; border-radius: 6px; border: none; cursor: pointer;
+    font-size: 14px; font-weight: 600;
+  }
+  #copyBtn  { background: #238636; color: #fff; }
+  #copyBtn:hover { background: #2ea043; }
+  #copyBtn.done { background: #1f6feb; }
+  #selectBtn { background: #21262d; color: #c9d1d9; border: 1px solid #30363d; }
+  #selectBtn:hover { background: #30363d; }
+  #status { font-size: 13px; color: #3fb950; display: none; }
+  textarea {
+    width: 100%; height: calc(100vh - 140px);
+    background: #161b22; color: #c9d1d9;
+    font-family: "Cascadia Code", "Consolas", "Courier New", monospace;
+    font-size: 12.5px; line-height: 1.55;
+    border: 1px solid #30363d; border-radius: 6px;
+    padding: 16px; resize: none; outline: none;
+    white-space: pre;
+  }
+</style>
+</head>
+<body>
+<div style="display:flex;align-items:center;gap:14px;margin-bottom:16px;">
+  <a href="/" style="background:#ea580c;color:#fff;font-weight:700;font-size:13px;padding:6px 14px;border-radius:6px;text-decoration:none;border:1px solid #fb923c;white-space:nowrap;">⌂ AWL</a>
+  <div>
+    <h1>Reptile Hunter — Algorithm &amp; Math Reference</h1>
+    <p style="margin-bottom:0;">Full source for all pure-math modules. Click <strong>Copy All</strong> then paste into your AI chat.</p>
+  </div>
+</div>
+<div id="toolbar">
+  <button id="copyBtn" onclick="copyAll()">Copy All</button>
+  <button id="selectBtn" onclick="selectAll()">Select All</button>
+  <span id="status">Copied to clipboard!</span>
+</div>
+<textarea id="box" readonly spellcheck="false">Loading…</textarea>
+
+<script>
+fetch('reptile-hunter-algorithms.txt')
+  .then(r => r.text())
+  .then(t => { document.getElementById('box').value = t; })
+  .catch(() => { document.getElementById('box').value = 'Error loading file — make sure you are on the app server, not opening this file directly from disk.'; });
+
+function copyAll() {
+  const box = document.getElementById('box');
+  box.select();
+  if (navigator.clipboard) {
+    navigator.clipboard.writeText(box.value).then(flash).catch(fallback);
+  } else {
+    fallback();
+  }
+}
+
+function fallback() {
+  document.execCommand('copy');
+  flash();
+}
+
+function selectAll() {
+  document.getElementById('box').select();
+}
+
+function flash() {
+  const btn = document.getElementById('copyBtn');
+  const status = document.getElementById('status');
+  btn.textContent = 'Copied!';
+  btn.classList.add('done');
+  status.style.display = 'inline';
+  setTimeout(() => {
+    btn.textContent = 'Copy All';
+    btn.classList.remove('done');
+    status.style.display = 'none';
+  }, 2500);
+}
+</script>
+</body>
+</html>

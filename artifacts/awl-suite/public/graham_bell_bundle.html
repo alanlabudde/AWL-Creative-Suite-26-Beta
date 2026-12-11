@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>Graham Bell Source Bundle</title>
+  <style>
+    :root { color-scheme: light dark; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; background: #101c22; color: #eef4ed; }
+    main { width: min(1100px, 100%); margin: 0 auto; padding: max(18px, env(safe-area-inset-top)) 16px max(18px, env(safe-area-inset-bottom)); }
+    h1 { margin: 0 0 8px; font-size: clamp(21px, 5vw, 30px); }
+    p { color: #c7d5d1; line-height: 1.45; }
+    .meta { margin: 0 0 16px; font-size: 14px; }
+    .actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 16px 0; }
+    button, .download { min-height: 46px; padding: 0 16px; border: 1px solid #799c91; border-radius: 10px; color: #f5f8ed; background: #243c43; font: 700 14px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
+    button:disabled { opacity: .55; }
+    .primary { color: #12252a; border-color: #f0d17a; background: #f0d17a; }
+    #status { min-height: 24px; margin: 8px 0 12px; color: #f0d17a; font-weight: 600; }
+    textarea { display: block; width: 100%; height: min(68vh, 760px); min-height: 360px; padding: 14px; border: 1px solid #526c70; border-radius: 10px; color: #e9f0e9; background: #0a1217; font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre; overflow: auto; -webkit-overflow-scrolling: touch; }
+    .hint { font-size: 12px; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Graham Bell Source Bundle</h1>
+    <p class="meta">Read-only snapshot · 1.78 MB · Surface Editor, Flying World, source hashes, local imports, and typecheck output.</p>
+    <div class="actions">
+      <button id="copy" class="primary" type="button" disabled>Copy all text</button>
+      <button id="share" type="button" disabled>Share / Save to Files</button>
+      <a class="download" href="./graham_bell_bundle.txt" download="graham_bell_bundle.txt">Download .txt</a>
+    </div>
+    <p id="status" role="status" aria-live="polite">Loading the full text bundle…</p>
+    <p class="hint">On iPad, tap “Share / Save to Files” and choose “Save to Files.” If sharing is unavailable, use “Download .txt.”</p>
+    <textarea id="bundle" aria-label="Complete Graham Bell source bundle" readonly spellcheck="false" placeholder="The bundle will appear here after loading."></textarea>
+  </main>
+  <script>
+    (() => {
+      const textArea = document.getElementById("bundle");
+      const status = document.getElementById("status");
+      const copyButton = document.getElementById("copy");
+      const shareButton = document.getElementById("share");
+      let bundleText = "";
+
+      async function loadBundle() {
+        try {
+          const response = await fetch("./graham_bell_bundle.txt", { cache: "no-store" });
+          if (!response.ok) throw new Error(`The text file returned HTTP ${response.status}.`);
+          bundleText = await response.text();
+          textArea.value = bundleText;
+          copyButton.disabled = false;
+          shareButton.disabled = false;
+          status.textContent = `Ready — ${new Blob([bundleText]).size.toLocaleString()} bytes loaded.`;
+        } catch (error) {
+          status.textContent = error instanceof Error ? error.message : "Could not load the bundle.";
+        }
+      }
+
+      copyButton.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(bundleText);
+          status.textContent = "Copied the complete bundle to the clipboard.";
+        } catch {
+          textArea.focus();
+          textArea.select();
+          const copied = document.execCommand("copy");
+          status.textContent = copied
+            ? "Copied the complete bundle to the clipboard."
+            : "Copy was blocked. The full text is selected; use Copy from your browser menu.";
+        }
+      });
+
+      shareButton.addEventListener("click", async () => {
+        const file = new File([bundleText], "graham_bell_bundle.txt", { type: "text/plain;charset=utf-8" });
+        try {
+          if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
+            await navigator.share({ title: "Graham Bell Source Bundle", files: [file] });
+            status.textContent = "Share sheet opened. Choose Save to Files to keep a copy.";
+          } else {
+            const url = URL.createObjectURL(file);
+            const link = document.createElement("a");
+            link.href = url;
+            link.download = file.name;
+            link.click();
+            window.setTimeout(() => URL.revokeObjectURL(url), 30000);
+            status.textContent = "Download started. Open it from Files or your browser downloads.";
+          }
+        } catch (error) {
+          if (error instanceof DOMException && error.name === "AbortError") {
+            status.textContent = "Sharing was canceled; the bundle is still available below.";
+          } else {
+            status.textContent = "Could not open sharing. Use Download .txt instead.";
+          }
+        }
+      });
+
+      void loadBundle();
+    })();
+  </script>
+</body>
+</html>

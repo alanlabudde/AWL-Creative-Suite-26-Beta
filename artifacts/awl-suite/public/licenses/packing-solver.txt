@@ -1,0 +1,77 @@
+MIT License
+
+Copyright (c) 2020 Florian Fontan
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+Additional MIT components linked by PackingSolver:
+
+Copyright (c) 2025 Florian Fontan — fontanf/shape
+https://github.com/fontanf/shape
+
+Copyright (c) 2017 fontanf — fontanf/optimizationtools
+https://github.com/fontanf/optimizationtools
+
+Copyright (c) 2021 Florian Fontan — fontanf/treesearchsolver
+https://github.com/fontanf/treesearchsolver
+
+Copyright (c) 2021 Florian Fontan — fontanf/localsearchsolver
+https://github.com/fontanf/localsearchsolver
+
+Copyright (c) 2017 Florian Fontan — fontanf/knapsacksolver
+https://github.com/fontanf/knapsacksolver
+
+Copyright (c) 2017 Florian Fontan — fontanf/multiplechoicesubsetsumsolver
+https://github.com/fontanf/multiplechoicesubsetsumsolver
+
+Copyright (c) 2017 Florian Fontan — fontanf/subsetsumsolver
+https://github.com/fontanf/subsetsumsolver
+
+Copyright (c) 2021 Florian Fontan — fontanf/columngenerationsolver
+https://github.com/fontanf/columngenerationsolver
+
+Copyright (c) 2024 Florian Fontan — fontanf/mathoptsolverscmake
+https://github.com/fontanf/mathoptsolverscmake
+
+Copyright (c) 2013-2022 Niels Lohmann — nlohmann/json
+https://github.com/nlohmann/json
+
+Copyright (c) 2026 HiGHS — ERGO-Code/HiGHS
+https://github.com/ERGO-Code/HiGHS
+
+Each component listed above is distributed under the MIT License. The applicable
+permission and warranty terms are included here for the listed notices:
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

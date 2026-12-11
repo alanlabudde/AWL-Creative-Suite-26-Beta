@@ -1,0 +1,15 @@
+{
+  "name": "@workspace/awl-shared",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./schema": "./src/schema.ts",
+    "./packing-solver": "./src/packing-solver.ts"
+  },
+  "dependencies": {
+    "zod": "^3.25.76",
+    "drizzle-orm": "catalog:",
+    "drizzle-zod": "^0.7.1"
+  }
+}

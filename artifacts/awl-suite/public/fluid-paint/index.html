@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html>
+    <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+        <title>Fluid Paint | AWL Creative Suite</title>
+
+        <meta name="description" content="Fluid paint simulation">
+
+        <link href='https://fonts.googleapis.com/css?family=Open+Sans:400,300,600,700,800' rel='stylesheet' type='text/css'>
+        <link rel="stylesheet" href="paint.css">
+    </head>
+
+    <body>
+        <script type="text/template" id="main">
+            <div id="ui">
+                <div id="clear-button" class="button">Clear</div><div id="save-button" class="button">Save</div>
+
+                <div class="control-label">Quality</div>
+                <div class="buttons" id="qualities"></div>
+                <div style="clear:both"></div>
+
+                <div class="control-label">Color Mode</div>
+                <div class="buttons" id="models"></div>
+                <div style="clear:both"></div>
+
+                <div class="control-label">Paint Fluidity</div>
+                <div id="fluidity-slider" class="slider"></div>
+
+                <div class="control-label">Bristle Count</div>
+                <div id="bristles-slider" class="slider"></div>
+
+                <div class="control-label">Brush Size</div>
+                <div id="size-slider" class="slider"></div>
+
+                <div class="control-label">Paint Color</div>
+
+                <div id="undo-button" class="button">Undo</div><div id="redo-button" class="button">Redo</div>
+            </div>
+
+
+            <div id="instructions">
+                <span>Click and hold</span> to paint <br/>
+                <span>Scroll</span> to change brush size<br/>
+                <span>Space + drag</span> to pan<br/>
+                <span>Drag edges</span> to resize canvas
+            </div>
+
+            <div id="footer">
+                <a href="https://david.li">david.li</a> | <a href="https://github.com/dli/paint">Source code</a>
+            </div>
+        </script>
+
+        <script type="text/template" id="no-support">
+            <div id="no-support-container">
+                <div id="error"></div>
+                <div id="backlink"><a href="http://david.li">Back to david.li</a></div>
+            </div>
+        </script>
+
+        <div id="placeholder"></div>
+
+
+        <script src="webgl2.js"></script>
+        <script src="wrappedgl.js"></script>
+        <script src="utilities.js"></script>
+        <script src="rectangle.js"></script>
+        <script src="brush.js"></script>
+        <script src="simulator.js"></script>
+        <script src="colorpicker.js"></script>
+        <script src="slider.js"></script>
+        <script src="buttons.js"></script>
+        <!--<script src="brushviewer.js"></script>-->
+        <script src="paint.js"></script>
+
+        <script>
+            'use strict';
+
+            var canvas = document.createElement('canvas');
+            var wgl = WrappedGL.create(canvas);
+            if (wgl !== null && wgl.isWebGL2 && !wgl.hasFloatTextureSupport()) {
+                // A canvas cannot change context versions after acquisition.
+                // Release this context and retry the untouched WebGL1 path on a new canvas.
+                var loseContext = wgl.gl.getExtension('WEBGL_lose_context');
+                if (loseContext) loseContext.loseContext();
+                canvas = document.createElement('canvas');
+                wgl = WrappedGL.create(canvas, undefined, true);
+            }
+
+            if (wgl !== null && wgl.hasFloatTextureSupport()) { //required features are supported
+                document.body.appendChild(canvas);
+                document.getElementById('placeholder').outerHTML = document.getElementById('main').innerHTML;
+                document.getElementById('instructions').insertAdjacentHTML('beforeend',
+                    '<br/><span>' + (wgl.isWebGL2 ? 'WebGL2' : 'WebGL1') + '</span>' +
+                    (wgl.isWebGL2 && wgl.floatInternalFormat === wgl.gl.RGBA16F ? ' · half-float precision' : ' · full-float precision'));
+                var painter = new Paint(canvas, wgl);
+            } else { //required features unsupported
+                document.getElementById('placeholder').outerHTML = document.getElementById('no-support').innerHTML;
+
+                if (wgl === null) {
+                    document.getElementById('error').innerHTML = 'Unfortunately, your browser does not support WebGL.';
+                } else {
+                    document.getElementById('error').innerHTML = 'WebGL is available, but this browser does not support the floating-point textures Fluid Paint requires.';
+                }
+            }
+        </script>
+
+    </body>
+</html>

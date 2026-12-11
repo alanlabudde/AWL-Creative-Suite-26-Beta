@@ -1,0 +1,238 @@
+GEMINI HANDOFF — SUBSTITUTE TEACHER DEEP-ZOOM
+Status: PHASE 1 IMPLEMENTED — current update is authoritative
+Project: AWL Creative Suite, artifacts/awl-suite
+Target: keep the existing 2D Substitute Teacher working; common/older devices;
+        iPad Safari; static hosting with no required server.
+
+LATEST UPDATE — PHASE 1 IMPLEMENTATION
+
+Replit implemented the bounded subtree-culling and performance-status phase in:
+  * NEW: artifacts/awl-suite/src/pages/app16/bounds.ts
+  * EDIT: artifacts/awl-suite/src/pages/app-16.tsx
+
+The existing Canvas 2D Path2D renderer, A–Q patterns, localStorage OSRs,
+zoom/pan/pinch controls, static hosting, and existing SEG_CAP/FILL_CAP values
+remain in place. No WebGL, SDF, new server calls, or saved-data format changes
+were added.
+
+Implementation details:
+  * The pure bounds helper sums the finite-depth geometric series by iteration,
+    avoiding the unstable near-1.0 division.
+  * MAX_SAFE_MULT is 50. If a subtree multiplier exceeds it or becomes
+    non-finite, that table entry is Infinity and culling is skipped there;
+    the bound is never clamped to a smaller value that could clip geometry.
+  * Bounds use effectiveMaxDepth for the current pass (including temporary
+    drag/step limits), plus one extra substitution level because the existing
+    recursion expands at effectiveMaxDepth and emits forced leaves at
+    effectiveMaxDepth + 1. adaptiveMaxDepth is retained in the displayed metrics.
+  * The viewport expands by half of the maximum visible stroke width in world
+    units: maxStrokeWidthPx * 0.5 / zoom.
+  * A collapsed Perf / Cap badge expands to active render time, chunk counts,
+    main/fallback segment counts, depth reached, and a Bypass Culling (Ref)
+    checkbox that reruns at the same settings.
+  * Active timing sums synchronous setup and batch compute/draw time, excluding
+    animation-frame waits and slow-mode delays.
+  * SEG_CAP counts the detailed recursion output. FILL_CAP is enforced across
+    the whole render pass (not reset for each batch), so its displayed count
+    has a meaningful per-render denominator. Fallback segments are counted
+    separately.
+  * A bounds fallback is displayed as “Culling disabled: large bound,” not as
+    “Quality cap reached,” because skipping culling protects geometry rather
+    than clipping it. Quality-cap wording is reserved for a limit that actually
+    suppresses detail.
+
+Verification:
+  * Production Vite build passed with PORT=20365 and BASE_PATH=/.
+  * The bounds helper passed spot checks for segment scales 0.9995, 1.0, 1.1,
+    and an over-limit case; near-unit bounds stayed positive and the over-limit
+    entry became Infinity.
+  * No TypeScript errors referenced app-16.tsx or app16/bounds.ts. The package
+    typecheck still fails on pre-existing errors in other files.
+  * The app-16 route loaded in the preview. The screenshot showed the regular
+    editor, not Zoom mode, so the Perf / Cap interaction still needs an actual
+    in-app use check. A culling reference is conclusive only when it does not
+    hit another output cap.
+
+Current source hashes (full UTF-8 files):
+  fd70cb54fd3029ccd70a774b591ae94b11866954f0cd3fc3c475faa7bd0ed117  artifacts/awl-suite/src/pages/app-16.tsx
+  1c7b73bc80a53cffef436e9e2efb421910ea7274426b898ff386529af247aa61  artifacts/awl-suite/src/pages/app16/bounds.ts
+
+The original assessment and source excerpts below are historical context. Where
+they describe the old culling implementation, use the implementation update
+above and the current source files instead.
+
+WHAT THIS REVIEW FOUND
+
+1. “Infinite zoom” is not what the current code guarantees.
+   Substitute Teacher currently uses Canvas 2D, not an SDF or WebGL renderer.
+   Its zoom input is clamped to 1,000,000×, recursion depth to 16, and line
+   output to 300,000 segments (or 1,200,000 with the optional high-cap toggle).
+   Normal rendering is split into animation-frame batches. This is a useful
+   bounded deep-zoom renderer, not literally infinite zoom.
+
+2. Viewport pruning is a sensible first optimization, not a free unlimited-depth
+   switch. The current renderer already builds a world-space viewport, collects
+   chunks, rejects off-screen chunks using a subtree buffer, and culls again
+   during recursive descent. This can save substantial work when most branches
+   are outside the screen. It cannot avoid work when the visible portion itself
+   contains exponentially many branches. The current non-contractive fallback
+   uses ruleMaxRadius * 20 when the longest rule segment is >= 0.95; that is a
+   heuristic, not a proof that every possible overhang is included. Test
+   expansive rules and unusually large A/B overhangs for clipping.
+
+3. Keep the 2D recursive renderer separate from the 3D SDF workshop initially.
+   An SDF is not automatically a cheaper representation of a hand-drawn recursive
+   line. A 3D SDF raymarcher solves a different rendering problem; converting
+   every recursive segment to a 3D field could add memory and shader cost. First
+   optimize and measure the existing Canvas 2D path. Later, offer an optional
+   2D-to-3D/SDF export or import path without replacing the current app.
+
+4. The “10 drawing limit” in the request is outdated. Current Substitute Teacher
+   has 17 named pattern slots, A through Q. Patterns and saved OSRs are JSON in
+   localStorage; OSRs are appended to an array and have no hard 10-item cap in
+   the inspected code. localStorage is quota-limited (the UI estimates a
+   typical 5 MB), so a future storage upgrade should migrate non-destructively
+   and retain old localStorage data until the IndexedDB copy is verified.
+
+5. Chaotic Pendulums / App 37 has useful brush ingredients but no matching
+   Substitute Teacher recursion engine. The search found no recursive or
+   substitution implementation in App 37. It computes harmonograph segment
+   speed, acceleration and curvature; it offers speed/curvature-driven style,
+   palette colour, deterministic speckles, and a separate Physarum simulation
+   brush. Those are not a drop-in hand-drawn brush module. Reuse small pure
+   helpers only after separating their assumptions from torus wrapping,
+   simulation state, and harmonograph timing.
+
+6. “Velocity-sensitive” needs two meanings kept distinct:
+   App 37’s speed comes from generated harmonograph positions per time step.
+   Substitute Teacher’s hand-drawn input would need pointer timestamps and
+   resampling to compute pen speed. Do not claim that App 37 already supplies
+   stylus velocity for App 16.
+
+RECOMMENDED LOW-RISK ORDER
+
+Step A — benchmark before changing the renderer:
+  * Record device/browser, rule segment count, zoom, requested depth,
+    visible chunks, rendered segments, elapsed time, and peak memory.
+  * Test simple contractive, near-1.0, expansive, disconnected-stroke, and
+    large-overhang rules; include a dense sequence and pinch while rendering.
+  * Show a clear “quality cap reached” status rather than implying infinite
+    detail when a limit is hit.
+
+Step B — improve Canvas 2D pruning only if the benchmark shows it helps:
+  * Precompute conservative bounds per rule/level, including stroke width,
+    dot/speckle radius, and all overhangs.
+  * Keep a mathematically safe fallback for non-contractive rules; if a safe
+    bound is too large, stop early with an explicit warning instead of risking
+    clipped branches.
+  * Keep generation cancellation and the segment/fill caps. Do not raise caps
+    until iPad tests show acceptable time, memory, heat, and battery use.
+  * Preserve painter’s order and deterministic per-branch colour/noise.
+
+Step C — consider an optional SDF/3D bridge only after the 2D result is stable:
+  * Keep it opt-in and preserve the existing Canvas 2D mode as the fallback.
+  * Define what a “3D object” means for a multi-stroke 2D recursion: flat
+    extruded/ribbon geometry, a swept tube, or a volumetric field are different
+    outputs with different performance costs.
+  * Compare quality, download size, and runtime on the 2020 iPad Pro and an
+    ordinary older device before calling it “cheap and fast.”
+
+CURRENT SOURCE MAP AND SHA-256 MANIFEST
+Hashes are for the full current UTF-8 files, not just the excerpts below.
+Use the paths as the authoritative source; do not replace them from this note.
+
+fd70cb54fd3029ccd70a774b591ae94b11866954f0cd3fc3c475faa7bd0ed117  artifacts/awl-suite/src/pages/app-16.tsx
+1c7b73bc80a53cffef436e9e2efb421910ea7274426b898ff386529af247aa61  artifacts/awl-suite/src/pages/app16/bounds.ts
+0dcc23dc9f3755432cbeced7bb8e56ddec1f2157f0a39ccf7ec97abb7cbecc58  artifacts/awl-suite/src/pages/app-37.tsx
+006fb8ca605d1361988e4dcfcd90868689c830cdce74a1d9f9939753c5a68906  artifacts/awl-suite/src/pages/app37/drawStyle.ts
+53184635844b561adcef40e328868880bc66906241da62533b777206ae923b04  artifacts/awl-suite/src/pages/app37/harmonographStepper.ts
+dcab658c2f808e8e9cfceea7031eb1674498f0d1403e07329850cb581b66fc17  artifacts/awl-suite/src/pages/app37/velocityColor.ts
+b3aea5c29dae4ab02cc873494ca4511d14bb496d3ff5d2aaf4340fa9dfd893ed  artifacts/awl-suite/src/pages/app37/physarum.ts
+
+Useful exact source locations:
+* app-16.tsx: 339–677 — Canvas 2D substitution renderer, chunk culling,
+  recursion, rendering batches and segment/fill caps.
+* app-16.tsx: 804–955 — zoom limits, mouse pan, one-finger pan, two-finger
+  pinch zoom, and touch-cancel handling.
+* app-16.tsx: 1568–1717 — A–Q pattern loading, localStorage pattern/OSR saves,
+  and storage quota estimate.
+* app-16.tsx: 2690–2790 — building the single-rule and multi-rule zoom inputs.
+* app-37.tsx: 140–375 — deterministic harmonograph ink helpers, pool and
+  speckle rendering.
+* app-37.tsx: 2080–2210 — applying speed/curvature style and velocity ink to
+  generated harmonograph segments.
+* app37/harmonographStepper.ts — generated segment speed/acceleration/curvature.
+* app37/drawStyle.ts — segment style effects, including curvature and speed.
+* app37/velocityColor.ts — palette mapping for attractor/harmonograph data.
+* app37/physarum.ts: 1135 onward — simulation source-field brush stamp; not the
+  same as a general-purpose freehand brush.
+
+SELECTED CURRENT-CODE EXCERPTS
+
+From app-16.tsx (limits):
+
+    const depthFor3px = Math.ceil(
+      Math.log(Math.max(2, 200 * capZoom / 3)) / Math.log(ruleSegs)
+    );
+    const adaptiveMaxDepth = sliderModeRef.current === 'abs'
+      ? Math.min(16, Math.max(1, sliderDepthRef.current + extra))
+      : Math.min(16, Math.max(1, depthFor3px + sliderDepthRef.current + extra));
+    const SEG_CAP  = capHighRef.current ? 1200000 : 300000;
+    const FILL_CAP = capHighRef.current ? 150000  : 50000;
+
+From app-16.tsx (subtree culling bound):
+
+    const bufMul = ruleMaxSegLen < 0.95
+      ? ruleMaxRadius / (1 - ruleMaxSegLen)
+      : ruleMaxRadius * 20;
+    const visibleChunks = chunks.filter(({ ax, ay, bx, by }) => {
+      const wLen = Math.sqrt((bx - ax) * (bx - ax) + (by - ay) * (by - ay));
+      const buf = bufMul * wLen;
+      return !(Math.max(ax, bx) + buf < vMinX ||
+               Math.min(ax, bx) - buf > vMaxX ||
+               Math.max(ay, by) + buf < vMinY ||
+               Math.min(ay, by) - buf > vMaxY);
+    });
+
+The source also stops recursion when a segment is <= 3 screen pixels, and
+performs another viewport check during descent. Normal batches process eight
+chunks per animation frame. A generation counter cancels older in-flight renders.
+
+From app-16.tsx (zoom ceiling):
+
+    const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
+      e.preventDefault();
+      setZoom(z => Math.max(0.01, Math.min(1e6, z * (e.deltaY < 0 ? 1.15 : 0.87))));
+    };
+
+From app-16.tsx (pattern storage facts):
+
+    const PATTERN_IDS = ["A", "B", "C", "D", "E", "F", "G", "H", "I",
+      "J", "K", "L", "M", "N", "O", "P", "Q"] as const;
+    localStorage.setItem("substitute_teacher_patterns", JSON.stringify(patterns));
+    localStorage.setItem("substitute_teacher_osrs", JSON.stringify(osrs));
+
+From app37/harmonographStepper.ts, generated speed and curvature are derived
+from the mathematical curve, not from a physical stylus:
+
+    const speed = dt > 0 ? segmentLength / dt : 0;
+    const accel = dt > 0 ? Math.abs(speed - prevSpeed) / dt : 0;
+    // curvature is the angle between consecutive generated segments
+    const dot = Math.max(-1, Math.min(1, prevDirX * curDirX + prevDirY * curDirY));
+    curvature = Math.acos(dot);
+
+From app-37.tsx, speckle jitter is deterministic from a seed and curvature:
+
+    const randomA = stableInkRandom(seed + index * 1.71);
+    const randomB = stableInkRandom(seed + index * 2.43 + 9.1);
+    const goldenAngle = index * GOLDEN_ANGLE + stableInkRandom(seed + 41.3) * Math.PI * 2;
+    const jitterRadius = (0.35 + Math.sqrt(randomB) * 0.65)
+      * Math.min(14, 1.2 + maxWidth * 0.12 + curvature * 6 + poolSignal * 10);
+
+STATUS FOR GEMINI
+
+Phase 1 is now implemented in the two files listed above. Please use the current
+source and the implementation summary at the top of this handoff; the older
+"Do not write code yet" request has been superseded. The reference toggle is
+intended for checking culling only on test cases where no other quality cap is
+reached. No Phase 2 or App 37 integration was included.

@@ -1,0 +1,36 @@
+{
+  "name": "@workspace/sammy-speech",
+  "version": "0.1.0",
+  "description": "A lightweight, standalone browser speech and singing synthesizer.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
+  },
+  "scripts": {
+    "dev": "vite --config vite.config.ts --host 0.0.0.0",
+    "build": "tsc -p tsconfig.json --noEmit && vite build --config vite.config.ts",
+    "serve": "vite preview --config vite.config.ts --host 0.0.0.0",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "tsx --test src/**/*.test.ts",
+    "generate:compact-cmu": "node scripts/generate-compact-cmu.mjs"
+  },
+  "dependencies": {
+    "cmu-pronouncing-dictionary": "3.0.0",
+    "klattsch": "0.8.0",
+    "react": "19.1.0",
+    "react-dom": "19.1.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.14",
+    "@types/node": "^25.3.3",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^5.0.4",
+    "@workspace/zzfxmod-soundbank": "workspace:*",
+    "tailwindcss": "^4.1.14",
+    "tsx": "^4.21.0",
+    "typescript": "^5.9.0",
+    "vite": "^8.4.0"
+  }
+}

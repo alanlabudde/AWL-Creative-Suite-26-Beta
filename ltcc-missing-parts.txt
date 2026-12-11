@@ -1,0 +1,1862 @@
+===== BEGIN FILE: artifacts/awl-suite/src/lib/ltcc/periodicDrawing.ts =====
+import { buildGrid, type Graph, type GridPacket, type Point, type PolygonFill, type Segment } from '../conway-way/geometry';
+import { prepareDrawing } from '../conway-way/drawing/prepare';
+import type { DrawingDocument, DrawingSettings, PreparedDrawing } from '../conway-way/drawing/types';
+
+const TILE_COPIES = 3;
+const ARRANGEMENT_LIMIT = 6_000;
+const edgeKey = (a: number, b: number) => a < b ? `${a}:${b}` : `${b}:${a}`;
+
+function periodicPacket(source: PreparedDrawing, progress: (text: string) => void): GridPacket {
+  const { width, height } = source.packet;
+  const expandedWidth = width * TILE_COPIES;
+  const expandedHeight = height * TILE_COPIES;
+  const segments: Segment[] = [];
+  const polygons: Point[][] = [];
+  const polygonFills: (PolygonFill | null)[] = [];
+  const hasFills = !!source.packet.polygonFills;
+
+  for (let row = 0; row < TILE_COPIES; row++) {
+    for (let column = 0; column < TILE_COPIES; column++) {
+      const dx = column * width, dy = row * height;
+      for (const segment of source.packet.segments) {
+        segments.push({
+          ...segment,
+          a: { x: segment.a.x + dx, y: segment.a.y + dy },
+          b: { x: segment.b.x + dx, y: segment.b.y + dy },
+        });
+      }
+      for (let index = 0; index < (source.packet.polygons?.length ?? 0); index++) {
+        polygons.push(source.packet.polygons![index].map(point => ({
+          x: point.x + dx, y: point.y + dy,
+        })));
+        if (hasFills) polygonFills.push(source.packet.polygonFills![index] ?? null);
+      }
+    }
+  }
+
+  if (segments.length + 4 > ARRANGEMENT_LIMIT) {
+    throw new Error(
+      `The 3×3 periodic arrangement needs ${segments.length + 4} segments, above the ${ARRANGEMENT_LIMIT}-segment safety limit. Increase simplification before rebuilding.`,
+    );
+  }
+
+  progress('Building the 3×3 periodic drawing arrangement…');
+  const frame = '#94a3b8';
+  for (const x of [width, width * 2]) {
+    segments.push({ a: { x, y: 0 }, b: { x, y: expandedHeight }, color: frame, family: 'frame' });
+  }
+  for (const y of [height, height * 2]) {
+    segments.push({ a: { x: 0, y }, b: { x: expandedWidth, y }, color: frame, family: 'frame' });
+  }
+
+  return {
+    format: 'conway-way-grid',
+    version: 1,
+    source: `${source.packet.source} · periodic 3×3 arrangement`,
+    width: expandedWidth,
+    height: expandedHeight,
+    segments,
+    coverage: 'layered-drawing',
+    ...(polygons.length ? { polygons, ...(hasFills ? { polygonFills } : {}) } : {}),
+    ...(source.packet.drawing ? { drawing: source.packet.drawing } : {}),
+  };
+}
+
+function extractCenterTile(graph: Graph, width: number, height: number): GridPacket {
+  const bounds = { minX: width, minY: height, maxX: width * 2, maxY: height * 2 };
+  const tolerance = Math.max(width, height, 1) * 1e-8;
+  const samePoint = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y) <= tolerance;
+  const clipPolygon = (input: Point[]): Point[] => {
+    let points = input;
+    const clips: Array<{
+      inside: (point: Point) => boolean;
+      intersect: (a: Point, b: Point) => Point;
+    }> = [
+      { inside: p => p.x >= bounds.minX - tolerance, intersect: (a, b) => {
+        const t = (bounds.minX - a.x) / (b.x - a.x);
+        return { x: bounds.minX, y: a.y + (b.y - a.y) * t };
+      } },
+      { inside: p => p.x <= bounds.maxX + tolerance, intersect: (a, b) => {
+        const t = (bounds.maxX - a.x) / (b.x - a.x);
+        return { x: bounds.maxX, y: a.y + (b.y - a.y) * t };
+      } },
+      { inside: p => p.y >= bounds.minY - tolerance, intersect: (a, b) => {
+        const t = (bounds.minY - a.y) / (b.y - a.y);
+        return { x: a.x + (b.x - a.x) * t, y: bounds.minY };
+      } },
+      { inside: p => p.y <= bounds.maxY + tolerance, intersect: (a, b) => {
+        const t = (bounds.maxY - a.y) / (b.y - a.y);
+        return { x: a.x + (b.x - a.x) * t, y: bounds.maxY };
+      } },
+    ];
+    for (const clip of clips) {
+      if (!points.length) break;
+      const output: Point[] = [];
+      let previous = points[points.length - 1];
+      let previousInside = clip.inside(previous);
+      for (const current of points) {
+        const currentInside = clip.inside(current);
+        if (currentInside !== previousInside) output.push(clip.intersect(previous, current));
+        if (currentInside) output.push(current);
+        previous = current;
+        previousInside = currentInside;
+      }
+      points = output;
+    }
+    const unique = points.filter((point, index) =>
+      index === 0 || !samePoint(point, points[index - 1]));
+    if (unique.length > 2 && samePoint(unique[0], unique[unique.length - 1])) unique.pop();
+    return unique;
+  };
+  const clipSegment = (a: Point, b: Point): [Point, Point] | null => {
+    const dx = b.x - a.x, dy = b.y - a.y;
+    let t0 = 0, t1 = 1;
+    const clip = (p: number, q: number) => {
+      if (Math.abs(p) <= 1e-15) return q >= -tolerance;
+      const ratio = q / p;
+      if (p < 0) t0 = Math.max(t0, ratio);
+      else t1 = Math.min(t1, ratio);
+      return t0 <= t1 + 1e-12;
+    };
+    if (!clip(-dx, a.x - bounds.minX) || !clip(dx, bounds.maxX - a.x) ||
+        !clip(-dy, a.y - bounds.minY) || !clip(dy, bounds.maxY - a.y)) return null;
+    return [
+      { x: a.x + t0 * dx, y: a.y + t0 * dy },
+      { x: a.x + t1 * dx, y: a.y + t1 * dy },
+    ];
+  };
+  const local = (point: Point): Point => ({ x: point.x - bounds.minX, y: point.y - bounds.minY });
+  const onClipBoundary = (a: Point, b: Point) =>
+    (Math.abs(a.x - b.x) <= tolerance &&
+      (Math.abs(a.x - bounds.minX) <= tolerance || Math.abs(a.x - bounds.maxX) <= tolerance)) ||
+    (Math.abs(a.y - b.y) <= tolerance &&
+      (Math.abs(a.y - bounds.minY) <= tolerance || Math.abs(a.y - bounds.maxY) <= tolerance));
+  const geometryKey = (a: Point, b: Point) => {
+    const ordered = [a, b].sort((p, q) => p.x - q.x || p.y - q.y);
+    return `${ordered[0].x.toFixed(8)},${ordered[0].y.toFixed(8)}:${ordered[1].x.toFixed(8)},${ordered[1].y.toFixed(8)}`;
+  };
+
+  const polygons: Point[][] = [];
+  const fills: (PolygonFill | null)[] = [];
+  const polygonKeys = new Set<string>();
+  for (let index = 0; index < graph.faces.length; index++) {
+    const clipped = clipPolygon(graph.faces[index].map(id => graph.vertices[id]));
+    if (clipped.length < 3) continue;
+    const points = clipped.map(local);
+    const keys = points.map(point => `${point.x.toFixed(8)},${point.y.toFixed(8)}`);
+    const signature = keys.slice().sort().join('|');
+    if (polygonKeys.has(signature)) continue;
+    polygonKeys.add(signature);
+    polygons.push(points);
+    if (graph.sourceFills) fills.push(graph.sourceFills[index] ?? null);
+  }
+
+  const segments: Segment[] = [];
+  const segmentSignatures = new Set<string>();
+  const clippedSourceEdges = new Map<string, Graph['edges'][number][]>();
+  const addSegment = (a: Point, b: Point, edge?: Graph['edges'][number]) => {
+    if (samePoint(a, b)) return;
+    const left = local(a), right = local(b);
+    const geometry = geometryKey(left, right);
+    const frameOnly = onClipBoundary(a, b) && (!edge || (!edge.sourceColors?.length && edge.kind === 'frame'));
+    const families = edge?.sourceFamilies ?? [];
+    const colorFamilies = frameOnly
+      ? [{ color: '#94a3b8', family: 'frame' }]
+      : families.length
+      ? families
+      : edge?.sourceColors?.length
+        ? edge.sourceColors.map(color => ({ color, family: edge.family }))
+        : edge && edge.kind !== 'frame'
+          ? [{ color: edge.color, family: edge.family }]
+          : frameOnly ? [{ color: '#94a3b8', family: 'frame' }] : [];
+    for (const style of colorFamilies) {
+      const key = `${geometry}|${style.family}|${style.color}`;
+      if (segmentSignatures.has(key)) continue;
+      segmentSignatures.add(key);
+      segments.push({
+        a: left, b: right,
+        color: style.color ?? edge?.color ?? '#ffffff',
+        family: frameOnly && !edge?.sourceColors?.length ? 'frame' : style.family ?? edge?.family ?? 'source',
+        ...(edge?.opacity === undefined ? {} : { opacity: edge.opacity }),
+      });
+    }
+  };
+
+  for (const edge of graph.edges) {
+    const clipped = clipSegment(graph.vertices[edge.a], graph.vertices[edge.b]);
+    if (clipped) {
+      addSegment(clipped[0], clipped[1], edge);
+      const key = geometryKey(local(clipped[0]), local(clipped[1]));
+      const matches = clippedSourceEdges.get(key) ?? [];
+      matches.push(edge);
+      clippedSourceEdges.set(key, matches);
+    }
+  }
+  for (const polygon of polygons) {
+    for (let index = 0; index < polygon.length; index++) {
+      const a = polygon[index], b = polygon[(index + 1) % polygon.length];
+      const originalA = { x: a.x + bounds.minX, y: a.y + bounds.minY };
+      const originalB = { x: b.x + bounds.minX, y: b.y + bounds.minY };
+      const sourceEdge = clippedSourceEdges.get(geometryKey(a, b))?.[0];
+      addSegment(originalA, originalB, sourceEdge);
+    }
+  }
+
+  return {
+    format: 'conway-way-grid',
+    version: 1,
+    source: 'Chaotic Pendulums · periodic center tile',
+    width,
+    height,
+    segments,
+    coverage: 'layered-drawing',
+    polygons,
+    ...(graph.sourceFills ? { polygonFills: fills } : {}),
+    drawing: { version: 1, sourcePoints: 0, workingPoints: 0, seams: [] },
+  };
+}
+
+/** Arrange the retained drawing with periodic neighbors before extracting the center tile. */
+export function preparePeriodicDrawing(
+  document: DrawingDocument,
+  settings: DrawingSettings,
+  heavy = false,
+  progress: (text: string) => void = () => {},
+): PreparedDrawing {
+  const source = prepareDrawing(document, settings, heavy, progress);
+  const width = source.packet.width, height = source.packet.height;
+  if (!source.packet.segments.length) return source;
+
+  const expanded = buildGrid(periodicPacket(source, progress));
+  progress('Extracting the full-size center tile and its seam identities…');
+  const packet = extractCenterTile(expanded, width, height);
+  const verified = buildGrid(packet);
+  const filteredWarnings = source.warnings.filter(warning =>
+    !/opposite edges are not periodic neighbors/i.test(warning));
+  const seams = source.packet.drawing?.seams ?? [];
+
+  return {
+    ...source,
+    packet: {
+      ...packet,
+      source: source.packet.source,
+      drawing: {
+        version: 1,
+        sourcePoints: source.sourcePoints,
+        workingPoints: source.workingPoints,
+        seams,
+      },
+    },
+    cells: verified.faces.length,
+    warnings: [...new Set([
+      ...filteredWarnings,
+      'Built the drawing from a 3×3 periodic neighborhood; the preview stays on one full-size center tile.',
+    ])],
+    previewPartitions: verified.edges.filter(edge => edge.family === 'region-partition').map(edge => ({
+      a: verified.vertices[edge.a], b: verified.vertices[edge.b],
+    })),
+  };
+}
+===== END FILE: artifacts/awl-suite/src/lib/ltcc/periodicDrawing.ts =====
+
+===== BEGIN FILE: artifacts/awl-suite/src/lib/ltcc/torus.ts =====
+import { computeSafeCentroid, normalize } from './seeds';
+import type { EdgeCurve, HalfEdgeMesh, TorusDomain, Vec3 } from './types';
+
+function validateDomain(domain: TorusDomain) {
+  if (![domain.width, domain.height].every(value => Number.isFinite(value) && value > 0)) {
+    throw new Error('Torus width and height must be positive finite numbers.');
+  }
+}
+
+function wrapAxis(value: number, size: number): number {
+  const half = size / 2;
+  return ((((value + half) % size) + size) % size) - half;
+}
+
+export function wrapPoint(point: Vec3, domain: TorusDomain): Vec3 {
+  validateDomain(domain);
+  return { x: wrapAxis(point.x, domain.width), y: wrapAxis(point.y, domain.height), z: point.z };
+}
+
+export function unwrapRelative(origin: Vec3, point: Vec3, domain: TorusDomain): Vec3 {
+  validateDomain(domain);
+  let dx = point.x - origin.x, dy = point.y - origin.y;
+  if (dx > domain.width / 2) dx -= domain.width;
+  else if (dx < -domain.width / 2) dx += domain.width;
+  if (dy > domain.height / 2) dy -= domain.height;
+  else if (dy < -domain.height / 2) dy += domain.height;
+  return { x: origin.x + dx, y: origin.y + dy, z: point.z };
+}
+
+export function unwrapCurve(curve: EdgeCurve, domain: TorusDomain): EdgeCurve {
+  return { ...curve, p1: unwrapRelative(curve.p0, curve.p1, domain) };
+}
+
+export function unwrapFaceLoop(points: Vec3[], domain: TorusDomain): Vec3[] {
+  if (!points.length) return [];
+  const result = [{ ...points[0] }];
+  for (let i = 1; i < points.length; i++) result.push(unwrapRelative(result[i - 1], points[i], domain));
+  return result;
+}
+
+function sameDirection(a: Vec3, b: Vec3, chord: Vec3): boolean {
+  const tangentA = normalize(a), tangentB = normalize(b), direction = normalize(chord);
+  return tangentA.x * tangentB.x + tangentA.y * tangentB.y + tangentA.z * tangentB.z > 1 - 1e-8 &&
+    tangentA.x * direction.x + tangentA.y * direction.y + tangentA.z * direction.z > 1 - 1e-8;
+}
+
+function circularMean(values: number[], size: number): number {
+  if (!values.length) return 0;
+  let sin = 0, cos = 0;
+  for (const value of values) {
+    const angle = value / size * Math.PI * 2;
+    sin += Math.sin(angle);
+    cos += Math.cos(angle);
+  }
+  if (Math.hypot(sin, cos) < values.length * 1e-8) {
+    return wrapAxis(values.reduce((sum, value) => sum + value, 0) / values.length, size);
+  }
+  return wrapAxis(Math.atan2(sin, cos) / (Math.PI * 2) * size, size);
+}
+
+function fuzzyToroidalCentroid(points: Vec3[], domain: TorusDomain): Vec3 {
+  return {
+    x: circularMean(points.map(point => point.x), domain.width),
+    y: circularMean(points.map(point => point.y), domain.height),
+    z: points.reduce((sum, point) => sum + point.z, 0) / points.length,
+  };
+}
+
+/** Wrap vertices, unwrap local edge curves, and refresh seam-aware face centroids. */
+export function normalizeToroidalMesh(mesh: HalfEdgeMesh, domain: TorusDomain): HalfEdgeMesh {
+  validateDomain(domain);
+  for (const vertex of mesh.vertices.values()) vertex.pos = wrapPoint(vertex.pos, domain);
+
+  for (const he of mesh.halfEdges.values()) {
+    const destination = mesh.halfEdges.get(he.nextId);
+    const origin = mesh.vertices.get(he.originId);
+    const end = destination && mesh.vertices.get(destination.originId);
+    if (!destination || !origin || !end) throw new Error(`Invalid half-edge ${he.id} while normalizing torus geometry.`);
+    const p0 = { ...origin.pos }, p1 = unwrapRelative(p0, end.pos, domain);
+    const chord = { x: p1.x - p0.x, y: p1.y - p0.y, z: p1.z - p0.z };
+    const wasStraight = sameDirection(he.curve.t0, he.curve.t1, {
+      x: he.curve.p1.x - he.curve.p0.x,
+      y: he.curve.p1.y - he.curve.p0.y,
+      z: he.curve.p1.z - he.curve.p0.z,
+    });
+    const tangent = wasStraight ? normalize(chord) : undefined;
+    he.curve = {
+      ...he.curve, p0, p1,
+      ...(tangent ? { t0: tangent, t1: tangent } : {}),
+    };
+  }
+
+  let centroidFallbackFaces = 0;
+  for (const face of mesh.faces.values()) {
+    const points: Vec3[] = [];
+    let current = face.halfEdgeId, guard = 0;
+    do {
+      const he = mesh.halfEdges.get(current);
+      if (!he) throw new Error(`Face ${face.id} has a broken loop during torus normalization.`);
+      const vertex = mesh.vertices.get(he.originId);
+      if (!vertex) throw new Error(`Face ${face.id} references a missing vertex.`);
+      points.push(vertex.pos);
+      current = he.nextId;
+      if (++guard > mesh.halfEdges.size) throw new Error(`Face ${face.id} loop did not close.`);
+    } while (current !== face.halfEdgeId);
+
+    const unwrapped = unwrapFaceLoop(points, domain);
+    const closes = unwrapRelative(unwrapped[unwrapped.length - 1], unwrapped[0], domain);
+    const scale = Math.max(domain.width, domain.height);
+    if (Math.hypot(closes.x - unwrapped[0].x, closes.y - unwrapped[0].y) > scale * 1e-8) {
+      // Hand-drawn torus cells can wind around a seam and have no planar interior.
+      // Use a wrapped circular mean rather than rejecting the entire approximate mesh.
+      face.centroid = fuzzyToroidalCentroid(points, domain);
+      continue;
+    }
+    try {
+      face.centroid = wrapPoint(computeSafeCentroid(unwrapped, '2d'), domain);
+    } catch {
+      // Fuzzy toroidal drawings can leave a self-touching or winding face whose
+      // planar loop has no valid interior point. Keep the operator usable and
+      // mark the approximation instead of aborting the whole sequence.
+      face.centroid = fuzzyToroidalCentroid(points, domain);
+      centroidFallbackFaces++;
+    }
+  }
+  if (centroidFallbackFaces && mesh.toroidalDiagnostics) {
+    mesh.toroidalDiagnostics.centroidFallbackFaces = Math.max(
+      mesh.toroidalDiagnostics.centroidFallbackFaces ?? 0,
+      centroidFallbackFaces,
+    );
+  }
+  return mesh;
+}
+
+export function getToroidalTileOffsets(domain: TorusDomain, repeat3x3: boolean): Vec3[] {
+  validateDomain(domain);
+  if (!repeat3x3) return [{ x: 0, y: 0, z: 0 }];
+  const offsets: Vec3[] = [];
+  for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) {
+    offsets.push({ x: x * domain.width, y: y * domain.height, z: 0 });
+  }
+  return offsets;
+}
+===== END FILE: artifacts/awl-suite/src/lib/ltcc/torus.ts =====
+
+===== BEGIN FILE: artifacts/awl-suite/src/lib/ltcc/svgExport.ts =====
+import type { CurveEngine, HalfEdge, HalfEdgeMesh, TorusDomain, Vec3 } from './types';
+
+export interface SvgExportOptions {
+  padding?: number;
+  strokeWidth?: number;
+  strokeColor?: string;
+  opacity?: number;
+  blur?: number;
+  defaultStroke?: string;
+  background?: string | null;
+  showFills?: boolean;
+  segmentsPerCurve?: number;
+  torusDomain?: TorusDomain;
+  repeat3x3?: boolean;
+}
+
+export type SvgGeometryBounds = { minX: number; minY: number; maxX: number; maxY: number };
+export type SvgFacePath = { id: number; d: string; color: string; opacity: number };
+export type SvgStrokePath = { id: string; d: string; color: string; sourceColors?: string[] };
+export type SvgLayerGeometry = {
+  bounds: SvgGeometryBounds;
+  faces: SvgFacePath[];
+  /** Fill for the torus area outside all closed face paths; not an operator face. */
+  negativeSpace?: { color: string; opacity: number; holes: string[] };
+  strokes: SvgStrokePath[];
+};
+
+export interface SvgLayerGeometryOptions {
+  segmentsPerCurve?: number;
+  strokeColor?: string;
+  defaultStroke?: string;
+  torusDomain?: TorusDomain;
+  repeat3x3?: boolean;
+  /** Open lines that bound no face, drawn as plain polylines (wrapped across the torus). */
+  strands?: readonly { points: readonly { x: number; y: number }[]; color: string }[];
+}
+
+/** Clip one segment to a box (Liang–Barsky); null when it lies outside. */
+function clipSegment(ax: number, ay: number, bx: number, by: number, box: SvgGeometryBounds):
+  [number, number, number, number] | null {
+  let t0 = 0, t1 = 1;
+  const dx = bx - ax, dy = by - ay;
+  for (const [p, q] of [[-dx, ax - box.minX], [dx, box.maxX - ax], [-dy, ay - box.minY], [dy, box.maxY - ay]]) {
+    if (Math.abs(p) < 1e-12) { if (q < 0) return null; continue; }
+    const r = q / p;
+    if (p < 0) { if (r > t1) return null; if (r > t0) t0 = r; }
+    else { if (r < t0) return null; if (r < t1) t1 = r; }
+  }
+  return [ax + dx * t0, ay + dy * t0, ax + dx * t1, ay + dy * t1];
+}
+
+function strandPath(points: readonly { x: number; y: number }[], ox: number, oy: number, box: SvgGeometryBounds | null): string {
+  const parts: string[] = [];
+  let penX = NaN, penY = NaN;
+  for (let index = 1; index < points.length; index++) {
+    const a = points[index - 1], b = points[index];
+    const clipped = box ? clipSegment(a.x + ox, a.y + oy, b.x + ox, b.y + oy, box)
+      : [a.x + ox, a.y + oy, b.x + ox, b.y + oy] as [number, number, number, number];
+    if (!clipped) continue;
+    const [x0, y0, x1, y1] = clipped;
+    if (Math.abs(x0 - penX) > 1e-6 || Math.abs(y0 - penY) > 1e-6) parts.push(`M ${x0} ${y0}`);
+    parts.push(`L ${x1} ${y1}`);
+    penX = x1; penY = y1;
+  }
+  return parts.join(' ');
+}
+
+function escapeXml(value: string): string {
+  return value.replace(/[&<>"']/g, ch => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;',
+  })[ch]!);
+}
+
+function faceEdges(mesh: HalfEdgeMesh, faceId: number): HalfEdge[] {
+  const face = mesh.faces.get(faceId);
+  if (!face) throw new Error(`Missing face ${faceId}.`);
+  const edges: HalfEdge[] = [];
+  let current = face.halfEdgeId, guard = 0;
+  do {
+    const edge = mesh.halfEdges.get(current);
+    if (!edge) throw new Error(`Face ${faceId} has a broken boundary.`);
+    edges.push(edge);
+    current = edge.nextId;
+    if (++guard > mesh.halfEdges.size) throw new Error(`Face ${faceId} boundary did not close.`);
+  } while (current !== face.halfEdgeId);
+  return edges;
+}
+
+function sampledSegment(engine: CurveEngine, curve: HalfEdge['curve'], segments: number): string {
+  const points = engine.sample(curve, segments);
+  return points.slice(1).map(point => `L ${point.x} ${point.y}`).join(' ');
+}
+
+function segmentPath(engine: CurveEngine, curve: HalfEdge['curve'], segments: number): string {
+  return engine.toSvgSegment?.(curve) ?? sampledSegment(engine, curve, segments);
+}
+
+function translateCurve(curve: HalfEdge['curve'], x: number, y: number): HalfEdge['curve'] {
+  return {
+    ...curve,
+    p0: { ...curve.p0, x: curve.p0.x + x, y: curve.p0.y + y },
+    p1: { ...curve.p1, x: curve.p1.x + x, y: curve.p1.y + y },
+  };
+}
+
+function nearestImage(value: number, target: number, period: number): number {
+  return value + Math.round((target - value) / period) * period;
+}
+
+function facePath(
+  mesh: HalfEdgeMesh,
+  faceId: number,
+  engine: CurveEngine,
+  segments: number,
+  offset: Vec3,
+  torusDomain?: TorusDomain,
+): string {
+  const edges = faceEdges(mesh, faceId);
+  const first = edges[0].curve.p0;
+  let x = 0, y = 0;
+  let previousEnd: Vec3 | undefined;
+  const parts: string[] = [];
+  for (const edge of edges) {
+    if (torusDomain && previousEnd) {
+      x = nearestImage(edge.curve.p0.x, previousEnd.x, torusDomain.width) - edge.curve.p0.x;
+      y = nearestImage(edge.curve.p0.y, previousEnd.y, torusDomain.height) - edge.curve.p0.y;
+    }
+    const translated = translateCurve(edge.curve, x + offset.x, y + offset.y);
+    parts.push(segmentPath(engine, translated, segments));
+    previousEnd = translated.p1;
+  }
+  return `M ${first.x + offset.x} ${first.y + offset.y} ${parts.join(' ')} Z`;
+}
+
+function bounds(mesh: HalfEdgeMesh, engine: CurveEngine, segments: number): SvgGeometryBounds {
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const he of mesh.halfEdges.values()) for (const point of engine.sample(he.curve, segments)) {
+    minX = Math.min(minX, point.x); minY = Math.min(minY, point.y);
+    maxX = Math.max(maxX, point.x); maxY = Math.max(maxY, point.y);
+  }
+  if (!Number.isFinite(minX)) throw new Error('Cannot export an empty LTCC mesh.');
+  return { minX, minY, maxX, maxY };
+}
+
+function overlapsBox(a: SvgGeometryBounds, ox: number, oy: number, box: SvgGeometryBounds): boolean {
+  return a.maxX + ox >= box.minX - 1e-6 && a.minX + ox <= box.maxX + 1e-6 &&
+    a.maxY + oy >= box.minY - 1e-6 && a.minY + oy <= box.maxY + 1e-6;
+}
+
+function pointsBounds(points: readonly Vec3[]): SvgGeometryBounds {
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const point of points) {
+    if (point.x < minX) minX = point.x;
+    if (point.x > maxX) maxX = point.x;
+    if (point.y < minY) minY = point.y;
+    if (point.y > maxY) maxY = point.y;
+  }
+  return { minX, minY, maxX, maxY };
+}
+
+function faceLoopBounds(
+  mesh: HalfEdgeMesh,
+  faceId: number,
+  engine: CurveEngine,
+  segments: number,
+  torusDomain?: TorusDomain,
+): SvgGeometryBounds {
+  const edges = faceEdges(mesh, faceId);
+  let x = 0, y = 0;
+  let previousEnd: Vec3 | undefined;
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const edge of edges) {
+    if (torusDomain && previousEnd) {
+      x = nearestImage(edge.curve.p0.x, previousEnd.x, torusDomain.width) - edge.curve.p0.x;
+      y = nearestImage(edge.curve.p0.y, previousEnd.y, torusDomain.height) - edge.curve.p0.y;
+    }
+    const translated = translateCurve(edge.curve, x, y);
+    for (const point of engine.sample(translated, segments)) {
+      if (point.x < minX) minX = point.x;
+      if (point.x > maxX) maxX = point.x;
+      if (point.y < minY) minY = point.y;
+      if (point.y > maxY) maxY = point.y;
+    }
+    previousEnd = translated.p1;
+  }
+  return { minX, minY, maxX, maxY };
+}
+
+/** Shared curved geometry paths for the inline preview and standalone SVG export. */
+export function buildSvgLayerGeometry(
+  mesh: HalfEdgeMesh,
+  engine: CurveEngine,
+  options: SvgLayerGeometryOptions = {},
+): SvgLayerGeometry {
+  if (mesh.dimension !== '2d') throw new Error('LTCC SVG supports 2D meshes only.');
+  if (!mesh.faces.size || !mesh.halfEdges.size) throw new Error('Cannot render an empty LTCC mesh.');
+  const segments = Math.max(2, Math.min(128, Math.floor(options.segmentsPerCurve ?? 16)));
+  const domain = options.torusDomain;
+  const reach = domain ? (options.repeat3x3 ? 2 : 1) : 0;
+  const tileOffsets: Vec3[] = [];
+  if (domain) {
+    for (let ty = -reach; ty <= reach; ty++) {
+      for (let tx = -reach; tx <= reach; tx++) {
+        tileOffsets.push({ x: tx * domain.width, y: ty * domain.height, z: 0 });
+      }
+    }
+  } else {
+    tileOffsets.push({ x: 0, y: 0, z: 0 });
+  }
+  const geometryBounds = domain
+    ? {
+      minX: -domain.width * (options.repeat3x3 ? 1.5 : 0.5),
+      maxX: domain.width * (options.repeat3x3 ? 1.5 : 0.5),
+      minY: -domain.height * (options.repeat3x3 ? 1.5 : 0.5),
+      maxY: domain.height * (options.repeat3x3 ? 1.5 : 0.5),
+    }
+    : bounds(mesh, engine, segments);
+
+  const faces: SvgFacePath[] = [];
+  for (const face of mesh.faces.values()) {
+    if (!face.fill?.color || face.fill.opacity <= 0) continue;
+    const faceBox = domain ? faceLoopBounds(mesh, face.id, engine, segments, domain) : null;
+    for (const offset of tileOffsets) {
+      if (faceBox && !overlapsBox(faceBox, offset.x, offset.y, geometryBounds)) continue;
+      faces.push({
+        id: face.id,
+        d: facePath(mesh, face.id, engine, segments, offset, domain),
+        color: face.fill.color,
+        opacity: Math.max(0, Math.min(1, face.fill.opacity)),
+      });
+    }
+  }
+  const everyMeshFaceHasFill = [...mesh.faces.values()].every(face =>
+    !!face.fill?.color && face.fill.opacity > 0);
+  const negativeSpace = domain && everyMeshFaceHasFill && faces.length
+    ? {
+      holes: faces.map(face => face.d),
+      color: [...mesh.faces.values()][0].fill!.color,
+      opacity: [...mesh.faces.values()][0].fill!.opacity,
+    }
+    : undefined;
+
+  const seen = new Set<string>();
+  const strokes: SvgStrokePath[] = [];
+  for (const he of mesh.halfEdges.values()) {
+    if (he.stroke === false) continue;
+    const dest = mesh.halfEdges.get(he.nextId)?.originId;
+    if (dest === undefined) throw new Error(`Half-edge ${he.id} has a missing destination.`);
+    const key = he.originId < dest ? `${he.originId}:${dest}` : `${dest}:${he.originId}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const curveBox = domain ? pointsBounds(engine.sample(he.curve, segments)) : null;
+    for (const offset of tileOffsets) {
+      if (curveBox && !overlapsBox(curveBox, offset.x, offset.y, geometryBounds)) continue;
+      const curve = translateCurve(he.curve, offset.x, offset.y);
+      strokes.push({
+        id: `${key}:${offset.x}:${offset.y}`,
+        d: `M ${curve.p0.x} ${curve.p0.y} ${segmentPath(engine, curve, segments)}`,
+        color: options.strokeColor ?? he.color ?? options.defaultStroke ?? '#1f2937',
+        sourceColors: he.sourceColors,
+      });
+    }
+  }
+  (options.strands ?? []).forEach((strand, index) => {
+    if (strand.points.length < 2) return;
+    // On the torus a line can extend past the tile after operators move it: draw every
+    // nearby tile image clipped to the visible tiles, so it wraps instead of spilling out.
+    for (let ty = -reach; ty <= reach; ty++) for (let tx = -reach; tx <= reach; tx++) {
+      const d = strandPath(strand.points, domain ? tx * domain.width : 0, domain ? ty * domain.height : 0,
+        domain ? geometryBounds : null);
+      if (d) strokes.push({ id: `strand:${index}:${tx}:${ty}`, d,
+        color: options.strokeColor ?? strand.color ?? options.defaultStroke ?? '#1f2937' });
+    }
+  });
+  return { bounds: geometryBounds, faces, ...(negativeSpace ? { negativeSpace } : {}), strokes };
+}
+
+/** Export separate fill faces and one stroke per undirected edge. */
+export function meshToSvg(
+  mesh: HalfEdgeMesh,
+  engine: CurveEngine,
+  options: SvgExportOptions = {},
+): string {
+  if (mesh.dimension !== '2d') throw new Error('LTCC SVG export supports 2D meshes only.');
+  if (!mesh.faces.size || !mesh.halfEdges.size) throw new Error('Cannot export an empty LTCC mesh.');
+  const padding = options.padding ?? 16;
+  const strokeWidth = options.strokeWidth ?? 1.5;
+  const strokeColor = options.strokeColor;
+  const requestedOpacity = options.opacity ?? 1;
+  const opacity = Math.max(0, Math.min(1, requestedOpacity));
+  const blur = Math.max(0, options.blur ?? 0);
+  const defaultStroke = options.defaultStroke ?? '#1f2937';
+  const segments = Math.max(2, Math.min(128, Math.floor(options.segmentsPerCurve ?? 16)));
+  if (![padding, strokeWidth, requestedOpacity, blur].every(Number.isFinite) ||
+    padding < 0 || strokeWidth < 0 || blur < 0) {
+    throw new Error('SVG padding, stroke width, opacity, and blur must be finite and non-negative.');
+  }
+  const geometry = buildSvgLayerGeometry(mesh, engine, {
+    segmentsPerCurve: segments,
+    strokeColor,
+    defaultStroke,
+    torusDomain: options.torusDomain,
+    repeat3x3: options.repeat3x3,
+  });
+  const box = geometry.bounds;
+  const width = Math.max(box.maxX - box.minX, 1e-6) + padding * 2;
+  const height = Math.max(box.maxY - box.minY, 1e-6) + padding * 2;
+  const viewX = box.minX - padding, viewY = box.minY - padding;
+
+  const fragments: string[] = [];
+  const defs: string[] = [];
+  const filterId = 'ltcc-line-blur';
+  const clipId = 'ltcc-torus-clip';
+  const negativeSpaceMaskId = 'ltcc-negative-space-mask';
+  if (blur > 0) {
+    const worldBlur = blur * Math.max(width, height) / 2048;
+    defs.push(`<filter id="${filterId}" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="${worldBlur}"/></filter>`);
+  }
+  if (options.torusDomain) {
+    defs.push(`<clipPath id="${clipId}"><rect x="${box.minX}" y="${box.minY}" width="${box.maxX - box.minX}" height="${box.maxY - box.minY}"/></clipPath>`);
+  }
+  if (geometry.negativeSpace) {
+    defs.push(`<mask id="${negativeSpaceMaskId}" maskUnits="userSpaceOnUse" x="${box.minX}" y="${box.minY}" width="${box.maxX - box.minX}" height="${box.maxY - box.minY}"><rect x="${box.minX}" y="${box.minY}" width="${box.maxX - box.minX}" height="${box.maxY - box.minY}" fill="#fff"/>${geometry.negativeSpace.holes.map(d => `<path d="${d}" fill="#000" fill-rule="evenodd"/>`).join('')}</mask>`);
+  }
+  if (defs.length) fragments.push(`<defs>${defs.join('')}</defs>`);
+  if (options.background) {
+    fragments.push(`<rect x="${viewX}" y="${viewY}" width="${width}" height="${height}" fill="${escapeXml(options.background)}"/>`);
+  }
+  const content: string[] = [];
+  if (options.showFills !== false) {
+    if (geometry.negativeSpace) {
+      const face = geometry.negativeSpace;
+      content.push(`<rect x="${box.minX}" y="${box.minY}" width="${box.maxX - box.minX}" height="${box.maxY - box.minY}" fill="${escapeXml(face.color)}" fill-opacity="${face.opacity}" mask="url(#${negativeSpaceMaskId})"/>`);
+    }
+    for (const face of geometry.faces) {
+      content.push(`<path d="${face.d}" fill="${escapeXml(face.color)}" fill-opacity="${face.opacity}" fill-rule="evenodd"/>`);
+    }
+  }
+  for (const edge of geometry.strokes) if (strokeWidth > 0) {
+    content.push(`<path d="${edge.d}" fill="none" stroke="${escapeXml(edge.color)}" stroke-width="${strokeWidth}" stroke-linecap="round" stroke-linejoin="round"${edge.sourceColors?.length ? ` data-source-colors="${escapeXml(edge.sourceColors.join(','))}"` : ''}/>`);
+  }
+  fragments.push(`<g opacity="${opacity}"${blur > 0 ? ` filter="url(#${filterId})"` : ''}${options.torusDomain ? ` clip-path="url(#${clipId})"` : ''}>${content.join('')}</g>`);
+
+  return [
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="${viewX} ${viewY} ${width} ${height}" role="img" aria-label="LTCC geometry">`,
+    ...fragments,
+    '</svg>',
+  ].join('\n');
+}
+
+export const exportSvg = meshToSvg;
+===== END FILE: artifacts/awl-suite/src/lib/ltcc/svgExport.ts =====
+
+===== BEGIN FILE: artifacts/awl-suite/src/lib/ltcc/useLtccWorkbench.ts =====
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { Graph } from '../conway-way/geometry';
+import { graphToLtccMesh } from './bridge';
+import { placeStrands, strandsForMesh } from './strands';
+import { createCurveEngine } from './curveEngines';
+import { applyPipeline, LTCC_MAX_HALF_EDGES } from './operators';
+import {
+  colorizeLtccMesh, estimateLtccStructureColors, ltccPaletteColors,
+  type LtccFillSettings, type LtccStructureEstimate,
+} from './palettes';
+import { parseNotation } from './parser';
+import type { BoundaryMode, CurveEngineKind, HalfEdgeMesh } from './types';
+import { sameLtccMeshDrawing } from '../conway-way/mesh-outcomes';
+
+export type LtccSource = 'imported' | 'seed';
+export type LtccSeed = 'S' | 'P' | 'H' | 'O' | 'P6';
+export type LtccPreview = 'source' | 'overlay' | 'result';
+
+const LTCC_STORAGE_KEY = 'awl-ltcc-state-v1';
+const TORUS_DOMAIN = { width: 320, height: 320 };
+
+interface PersistedLtccState {
+  source?: LtccSource;
+  seed?: LtccSeed;
+  notation?: string;
+  engine?: CurveEngineKind;
+  tension?: number;
+  boundary?: BoundaryMode;
+  tilePreview?: boolean;
+  preview?: LtccPreview;
+  showFills?: boolean;
+  lineWidth?: number;
+  useFullLimit?: boolean;
+}
+
+function loadPersistedLtccState(): PersistedLtccState {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(LTCC_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as PersistedLtccState;
+    if (!parsed || typeof parsed !== 'object') return {};
+    return parsed;
+  } catch {
+    return {};
+  }
+}
+
+const VALID_SEEDS = new Set<LtccSeed>(['S', 'P', 'H', 'O', 'P6']);
+const VALID_ENGINES = new Set<CurveEngineKind>(['straight', 'arc', 'bezier', 'biarc']);
+const VALID_BOUNDARIES = new Set<BoundaryMode>(['frame-lock', 'loop-back', 'toroidal']);
+const VALID_PREVIEWS = new Set<LtccPreview>(['source', 'overlay', 'result']);
+const defaultFillSettings: LtccFillSettings = {
+  mode: 'palette', paletteId: 'painterly', color: '#238d88',
+  assignment: 'adjacent', seed: 1, opacity: 1,
+};
+type Snapshot = {
+  source: LtccSource;
+  seed: LtccSeed;
+  notation: string;
+  engine: CurveEngineKind;
+  tension: number;
+  boundary: BoundaryMode;
+  tilePreview: boolean;
+  maxHalfEdges: number;
+  sourceMesh: HalfEdgeMesh;
+  resultMesh: HalfEdgeMesh;
+};
+type History = { past: Snapshot[]; future: Snapshot[]; current: Snapshot | null; skipNext: boolean };
+
+export function useLtccWorkbench(
+  originalGraph: Graph | null,
+  enabled: boolean,
+  options: { allowImportedTorus?: boolean } = {},
+) {
+  const allowImportedTorus = !!options.allowImportedTorus;
+  const saved = useRef<PersistedLtccState | null>(null);
+  if (saved.current === null) saved.current = loadPersistedLtccState();
+  const initial = saved.current;
+
+  const [source, setSourceValue] = useState<LtccSource>(() =>
+    initial.source === 'imported' || initial.source === 'seed' ? initial.source : 'seed');
+  const observedOriginalGraph = useRef<Graph | null>(null);
+  const importedGraphMesh = useRef<Graph | null>(null);
+  const [seed, setSeed] = useState<LtccSeed>(() =>
+    initial.seed && VALID_SEEDS.has(initial.seed) ? initial.seed : 'S');
+  const [notation, setNotation] = useState(() =>
+    typeof initial.notation === 'string' ? initial.notation : 'a');
+  const [engine, setEngine] = useState<CurveEngineKind>(() =>
+    initial.engine && VALID_ENGINES.has(initial.engine) ? initial.engine : 'straight');
+  const [tension, setTension] = useState(() =>
+    typeof initial.tension === 'number' && Number.isFinite(initial.tension)
+      ? Math.max(0.05, Math.min(2, initial.tension)) : 0.33);
+  const [boundary, setBoundary] = useState<BoundaryMode>(() =>
+    allowImportedTorus ? 'toroidal' :
+      initial.boundary && VALID_BOUNDARIES.has(initial.boundary) ? initial.boundary : 'frame-lock');
+  const [tilePreview, setTilePreview] = useState(() =>
+    allowImportedTorus ? false : Boolean(initial.tilePreview));
+  const [preview, setPreview] = useState<LtccPreview>(() =>
+    initial.preview && VALID_PREVIEWS.has(initial.preview) ? initial.preview : 'result');
+  const [showFills, setShowFills] = useState(() =>
+    typeof initial.showFills === 'boolean' ? initial.showFills : true);
+  const [lineWidth, setLineWidth] = useState(() =>
+    typeof initial.lineWidth === 'number' && Number.isFinite(initial.lineWidth)
+      ? Math.max(0, Math.min(55, initial.lineWidth)) : 2.4);
+  const [sourceLineWidth, setSourceLineWidth] = useState(1.7);
+  const [sourceColorMode, setSourceColorMode] = useState<'source' | 'single'>('source');
+  const [sourceStrokeColor, setSourceStrokeColor] = useState('#e8dfd0');
+  const [sourceOutline, setSourceOutline] = useState(false);
+  const [sourceOutlineWidth, setSourceOutlineWidth] = useState(2.2);
+  const [sourceOutlineColorMode, setSourceOutlineColorMode] = useState<'contrast' | 'single'>('contrast');
+  const [sourceOutlineColor, setSourceOutlineColor] = useState('#101820');
+  const [resultColorMode, setResultColorMode] = useState<'source' | 'single'>('source');
+  const [resultStrokeColor, setResultStrokeColor] = useState('#e8dfd0');
+  const [resultOutline, setResultOutline] = useState(false);
+  const [resultOutlineWidth, setResultOutlineWidth] = useState(2.2);
+  const [resultOutlineColorMode, setResultOutlineColorMode] = useState<'contrast' | 'single'>('contrast');
+  const [resultOutlineColor, setResultOutlineColor] = useState('#101820');
+  const [resultOpacity, setResultOpacity] = useState(1);
+  const [resultBlur, setResultBlur] = useState(0);
+  const [baseOpacity, setBaseOpacity] = useState(1);
+  const [sourceBlur, setSourceBlur] = useState(0);
+  const [useFullLimit, setUseFullLimit] = useState(() =>
+    typeof initial.useFullLimit === 'boolean' ? initial.useFullLimit : true);
+  const [sourceFill, setSourceFill] = useState<LtccFillSettings>({ ...defaultFillSettings });
+  const [resultFill, setResultFill] = useState<LtccFillSettings>({ ...defaultFillSettings });
+  const maxHalfEdges = useFullLimit ? LTCC_MAX_HALF_EDGES : 12_000;
+  const [sourceMesh, setSourceMesh] = useState<HalfEdgeMesh | null>(null);
+  const [resultMesh, setResultMesh] = useState<HalfEdgeMesh | null>(null);
+  const [errorText, setErrorText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const historyRef = useRef<History>({ past: [], future: [], current: null, skipNext: false });
+  const [, bumpHistory] = useState(0);
+
+  useEffect(() => {
+    if (!originalGraph) {
+      observedOriginalGraph.current = null;
+      return;
+    }
+    if (observedOriginalGraph.current === originalGraph) return;
+    observedOriginalGraph.current = originalGraph;
+    // A newly loaded lattice is the intended Conway input, even if an older session
+    // persisted the built-in seed as its last selected source.
+    setSourceValue('imported');
+  }, [originalGraph]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const payload: PersistedLtccState = {
+        source, seed, notation, engine, tension, boundary,
+        tilePreview, preview, showFills, lineWidth, useFullLimit,
+      };
+      window.localStorage.setItem(LTCC_STORAGE_KEY, JSON.stringify(payload));
+    } catch {
+      // Ignore quota or storage errors cleanly so large drawings never crash the workbench.
+    }
+  }, [source, seed, notation, engine, tension, boundary, tilePreview, preview, showFills, lineWidth, useFullLimit]);
+
+  const tilePreviewEnabled = (source === 'seed' && seed === 'S') ||
+    (source === 'imported' && allowImportedTorus);
+  const setSource = (value: LtccSource) => {
+    setSourceValue(value);
+    if (value !== 'seed' && !allowImportedTorus && boundary === 'toroidal') setBoundary('frame-lock');
+  };
+  const changeSeed = (value: LtccSeed) => {
+    setSeed(value);
+    if (value !== 'S' && boundary === 'toroidal') setBoundary('frame-lock');
+  };
+  const changeBoundary = (value: BoundaryMode) => {
+    if (value === 'toroidal' && !tilePreviewEnabled) return;
+    setBoundary(value);
+    if (value === 'toroidal') setTilePreview(true);
+  };
+  const changeTilePreview = (value: boolean) => {
+    if (tilePreviewEnabled && boundary === 'toroidal') setTilePreview(value);
+  };
+
+  useEffect(() => {
+    if (!enabled) return;
+    if (source === 'imported' && !originalGraph) {
+      setBusy(false);
+      setErrorText('No imported drawing is available. Load a grid packet or choose a built-in seed.');
+      return;
+    }
+
+    setBusy(true);
+    const timer = setTimeout(() => {
+      try {
+        const torusDomain = allowImportedTorus && source === 'imported' && originalGraph
+          ? { width: originalGraph.width, height: originalGraph.height }
+          : TORUS_DOMAIN;
+        const context = {
+          engine: createCurveEngine(engine),
+          boundaryMode: boundary,
+          baseTension: tension,
+          torusDomain,
+        };
+        let input: HalfEdgeMesh;
+        let result: HalfEdgeMesh;
+        if (source === 'imported') {
+          input = graphToLtccMesh(originalGraph!, 0.33, {
+            repair: true,
+            ...(allowImportedTorus && boundary === 'toroidal' ? { torusDomain } : {}),
+          });
+          if (importedGraphMesh.current !== originalGraph) {
+            importedGraphMesh.current = originalGraph;
+            // Keep the valid import available if the selected operator exceeds its
+            // limits or cannot process this topology.
+            setSourceMesh(input);
+            setResultMesh(input);
+          }
+          result = applyPipeline(notation, context, input, { maxHalfEdges });
+        } else {
+          input = applyPipeline(seed, context, undefined, { maxHalfEdges });
+          result = applyPipeline(`${notation}${seed}`, context, undefined, { maxHalfEdges });
+        }
+        const snapshot: Snapshot = {
+          source, seed, notation, engine, tension, boundary, tilePreview, maxHalfEdges,
+          sourceMesh: input, resultMesh: result,
+        };
+        const history = historyRef.current;
+        const previous = history.current;
+        if (history.skipNext) {
+          history.skipNext = false;
+          history.current = snapshot;
+        } else if (previous && (
+          previous.source !== source || previous.seed !== seed || previous.notation !== notation ||
+          previous.engine !== engine || previous.tension !== tension || previous.boundary !== boundary ||
+          previous.tilePreview !== tilePreview || previous.maxHalfEdges !== maxHalfEdges
+        )) {
+          history.past.push(previous);
+          if (history.past.length > 24) history.past.shift();
+          history.future = [];
+          history.current = snapshot;
+        } else {
+          history.current = snapshot;
+        }
+        bumpHistory(value => value + 1);
+        setSourceMesh(input);
+        setResultMesh(result);
+        setErrorText('');
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        setErrorText(`${reason} Previous successful preview kept.`);
+      } finally {
+        setBusy(false);
+      }
+    }, historyRef.current.current ? 160 : 0);
+    return () => clearTimeout(timer);
+  }, [enabled, originalGraph, source, seed, notation, engine, tension, boundary, tilePreview, maxHalfEdges, allowImportedTorus]);
+
+  const restore = (snapshot: Snapshot) => {
+    historyRef.current.skipNext = true;
+    setSourceValue(snapshot.source);
+    setSeed(snapshot.seed);
+    setNotation(snapshot.notation);
+    setEngine(snapshot.engine);
+    setTension(snapshot.tension);
+    setBoundary(snapshot.boundary);
+    setTilePreview(snapshot.tilePreview);
+    setUseFullLimit(snapshot.maxHalfEdges >= LTCC_MAX_HALF_EDGES);
+    setSourceMesh(snapshot.sourceMesh);
+    setResultMesh(snapshot.resultMesh);
+    setErrorText('');
+    setBusy(false);
+    bumpHistory(value => value + 1);
+  };
+  const undo = () => {
+    const history = historyRef.current;
+    if (!history.past.length) return;
+    if (history.current) history.future.push(history.current);
+    const previous = history.past.pop()!;
+    history.current = previous;
+    restore(previous);
+  };
+  const redo = () => {
+    const history = historyRef.current;
+    if (!history.future.length) return;
+    if (history.current) history.past.push(history.current);
+    const next = history.future.pop()!;
+    history.current = next;
+    restore(next);
+  };
+
+  const conwayStructureEligibility = useMemo(() => {
+    if (!sourceMesh || !resultMesh)
+      return { available: false, reason: 'Apply one changed 2D operator to a loaded or built-in drawing first.' };
+    if (sourceMesh.dimension !== '2d' || resultMesh.dimension !== '2d')
+      return { available: false, reason: 'The estimate is available only for 2D LTCC geometry.' };
+    let operationToken: string | undefined;
+    try {
+      parseNotation(notation, { allowSeed: false });
+      const single = notation.replace(/\s+/g, '').match(/^\(*([a-zA-Z])(\d*)([+\-~]*)(?:\^1)?\)*$/);
+      if (single) operationToken = `${single[1]}${single[2] ? `:${single[2]}` : ''}`;
+    } catch {
+      return { available: false, reason: 'Enter one valid operator to use the estimate.' };
+    }
+    if (!operationToken)
+      return { available: false, reason: 'Use one Conway operator at a time; grouped multi-step chains are not available yet.' };
+    if (sameLtccMeshDrawing(sourceMesh, resultMesh))
+      return { available: false, reason: 'The current operator has not changed the geometry.' };
+    return { available: true, reason: '', operation: operationToken };
+  }, [sourceMesh, resultMesh, notation]);
+  const resultStructureEstimate = useMemo<LtccStructureEstimate | undefined>(() => {
+    if (resultFill.mode !== 'palette' || resultFill.assignment !== 'conway-structure') return undefined;
+    if (!resultMesh) return {
+      applied: false, groups: 0, ruleLabel: 'Unavailable', ruleRoles: 0, roleLabels: [],
+      facesWithSourceAncestry: 0, totalFaces: 0, symmetryOrbits: 0, symmetryCoverage: 0,
+      symmetryTransforms: [],
+      reason: conwayStructureEligibility.reason,
+    };
+    if (!conwayStructureEligibility.available) return {
+      applied: false, groups: 0, ruleLabel: 'Unavailable', ruleRoles: 0, roleLabels: [],
+      facesWithSourceAncestry: 0, totalFaces: resultMesh.faces.size, symmetryOrbits: 0,
+      symmetryCoverage: 0, symmetryTransforms: [],
+      reason: conwayStructureEligibility.reason,
+    };
+    return estimateLtccStructureColors(
+      resultMesh, ltccPaletteColors(resultFill.paletteId, resultFill.color), resultFill.seed,
+      sourceMesh, conwayStructureEligibility.operation,
+    ).estimate;
+  }, [resultFill.mode, resultFill.assignment, resultFill.paletteId, resultFill.color, resultFill.seed,
+    resultMesh, sourceMesh, conwayStructureEligibility]);
+  // Open lines (no closed shape on either side) are kept as their own layer and ride
+  // along with the shape they touch, instead of being dropped by the face-based operators.
+  const sourceStrands = useMemo(() => source === 'imported' && originalGraph && sourceMesh?.dimension === '2d'
+    ? strandsForMesh(originalGraph, sourceMesh, allowImportedTorus && boundary === 'toroidal') : [],
+    [source, originalGraph, sourceMesh, allowImportedTorus, boundary]);
+  const resultStrands = useMemo(() => placeStrands(sourceStrands, sourceMesh, resultMesh,
+    resultMesh?.toroidalDomain), [sourceStrands, sourceMesh, resultMesh]);
+  const coloredSourceMesh = useMemo(() => sourceMesh ? colorizeLtccMesh(sourceMesh, sourceFill) : null,
+    [sourceMesh, sourceFill]);
+  const coloredResultMesh = useMemo(() => resultMesh ? colorizeLtccMesh(resultMesh, resultFill, {
+    allowConwayStructure: conwayStructureEligibility.available,
+    sourceMesh,
+    operation: conwayStructureEligibility.operation,
+  }) : null, [resultMesh, resultFill, sourceMesh, conwayStructureEligibility]);
+  const displayMesh = preview === 'source' ? coloredSourceMesh : coloredResultMesh;
+  const geometryUnchanged = useMemo(() =>
+    !!sourceMesh && !!resultMesh && sameLtccMeshDrawing(sourceMesh, resultMesh),
+  [sourceMesh, resultMesh]);
+  const errorKind = !errorText ? null
+    : /too dense|half-edge limit|limit was reached|limited to|too many|maximum .*faces/i.test(errorText) ? 'complexity' as const
+      : /not available|does not support|accepts flat 2d|use seedless|no imported drawing/i.test(errorText)
+        ? 'unsupported' as const : 'error' as const;
+  const prunedSlivers = preview !== 'source' ? (resultMesh?.diagnostics?.prunedSlivers ?? 0) : 0;
+  const repairedCount = preview !== 'source' ? (resultMesh?.diagnostics?.repairedCount ?? 0) : 0;
+  const torusDiagnostics = boundary === 'toroidal' && source === 'imported'
+    ? resultMesh?.toroidalDiagnostics : undefined;
+  const strandNote = sourceStrands.length
+    ? `Kept ${sourceStrands.length} open line${sourceStrands.length === 1 ? '' : 's'}${
+      sourceStrands.some(strand => strand.attachFace !== undefined) ? '; lines touching a shape move with it' : ''}.`
+    : '';
+  const diagnosticsNotes = [
+    strandNote,
+    prunedSlivers > 0 ? `Pruned ${prunedSlivers} invalid or sliver face${prunedSlivers === 1 ? '' : 's'}.` : '',
+    repairedCount > 0 ? `Adjusted ${repairedCount} curve${repairedCount === 1 ? '' : 's'} to prevent overlap.` : '',
+    torusDiagnostics
+      ? [
+          torusDiagnostics.pairedSeamEdges > 0
+            ? `Paired ${torusDiagnostics.pairedSeamEdges} opposite-edge seam segments; ${torusDiagnostics.unpairedSeamEdges} unmatched.`
+            : torusDiagnostics.warning ? '' : 'No opposite-edge seams were paired; this mesh remains frame-locked.',
+          torusDiagnostics.warning ?? '',
+          torusDiagnostics.centroidFallbackFaces
+            ? `Used approximate centroids for ${torusDiagnostics.centroidFallbackFaces} irregular face${torusDiagnostics.centroidFallbackFaces === 1 ? '' : 's'}.`
+            : '',
+        ].filter(Boolean).join(' ')
+      : '',
+  ].filter(Boolean).join(' ');
+  const statusText = !enabled ? 'Select LTCC to compute its preview.'
+    : busy ? 'Computing; the last valid preview stays visible.'
+      : errorText ? 'LTCC could not finish this preview; see the error details below.'
+      : displayMesh ? geometryUnchanged && preview !== 'source'
+        ? 'No geometry change: the source and result have the same polygons and curves. Try a different operator or setting.'
+        : `${preview === 'source' ? 'Source' : preview === 'overlay' ? 'Overlay' : 'Result'} preview ready.${diagnosticsNotes ? ` ${diagnosticsNotes}` : ''}`
+        : 'Waiting for valid geometry.';
+
+  return {
+    source, setSource, seed, setSeed: changeSeed, notation, setNotation,
+    engine, setEngine, tension, setTension, boundary, setBoundary: changeBoundary,
+    tilePreview, setTilePreview: changeTilePreview, tilePreviewEnabled,
+    preview, setPreview, sourceMesh, resultMesh, coloredSourceMesh, displayMesh, sourceStrands,
+    displayStrands: preview === 'source' ? sourceStrands : resultStrands, errorText, errorKind, busy, statusText,
+    showFills, setShowFills, lineWidth, setLineWidth, sourceLineWidth, setSourceLineWidth,
+    sourceColorMode, setSourceColorMode, sourceStrokeColor, setSourceStrokeColor,
+    sourceOutline, setSourceOutline, sourceOutlineWidth, setSourceOutlineWidth,
+    sourceOutlineColorMode, setSourceOutlineColorMode, sourceOutlineColor, setSourceOutlineColor,
+    resultColorMode, setResultColorMode, resultStrokeColor, setResultStrokeColor,
+    resultOutline, setResultOutline, resultOutlineWidth, setResultOutlineWidth,
+    resultOutlineColorMode, setResultOutlineColorMode, resultOutlineColor, setResultOutlineColor,
+    resultOpacity, setResultOpacity, resultBlur, setResultBlur,
+    baseOpacity, setBaseOpacity,
+    sourceBlur, setSourceBlur, useFullLimit, setUseFullLimit,
+    sourceFill, setSourceFill, resultFill, setResultFill,
+    canUseConwayStructure: conwayStructureEligibility.available,
+    conwayStructureReason: conwayStructureEligibility.reason,
+    resultStructureEstimate,
+    canUndo: historyRef.current.past.length > 0, canRedo: historyRef.current.future.length > 0, undo, redo,
+    torusDomain: allowImportedTorus && source === 'imported' && originalGraph
+      ? { width: originalGraph.width, height: originalGraph.height }
+      : TORUS_DOMAIN,
+  };
+}
+===== END FILE: artifacts/awl-suite/src/lib/ltcc/useLtccWorkbench.ts =====
+
+===== BEGIN FILE: artifacts/awl-suite/src/lib/ltcc/simplification-messages.ts =====
+export const LTCC_SIMPLIFICATION_MESSAGE_SOURCE = 'awl-ltcc-simplification';
+
+export type HostToLtccSimplificationMessage =
+  | { source: typeof LTCC_SIMPLIFICATION_MESSAGE_SOURCE; type: 'detail-profile'; reduction: number }
+  | { source: typeof LTCC_SIMPLIFICATION_MESSAGE_SOURCE; type: 'prepared-update'; revision: number };
+
+export type LtccToHostSimplificationMessage =
+  | {
+      source: typeof LTCC_SIMPLIFICATION_MESSAGE_SOURCE;
+      type: 'detail-change';
+      reduction: number;
+      commit: boolean;
+    }
+  | {
+      source: typeof LTCC_SIMPLIFICATION_MESSAGE_SOURCE;
+      type: 'stage-status';
+      status: 'ready' | 'updating' | 'pending' | 'error';
+      pointCount?: number;
+      segmentCount?: number;
+      faceCount?: number;
+      note?: string;
+    };
+
+export function isHostToLtccSimplificationMessage(value: unknown): value is HostToLtccSimplificationMessage {
+  if (!value || typeof value !== 'object') return false;
+  const message = value as Record<string, unknown>;
+  if (message.source !== LTCC_SIMPLIFICATION_MESSAGE_SOURCE) return false;
+  if (message.type === 'detail-profile') {
+    return typeof message.reduction === 'number' && Number.isFinite(message.reduction);
+  }
+  return message.type === 'prepared-update' &&
+    typeof message.revision === 'number' && Number.isFinite(message.revision);
+}
+
+export function isLtccToHostSimplificationMessage(value: unknown): value is LtccToHostSimplificationMessage {
+  if (!value || typeof value !== 'object') return false;
+  const message = value as Record<string, unknown>;
+  if (message.source !== LTCC_SIMPLIFICATION_MESSAGE_SOURCE) return false;
+  if (message.type === 'detail-change') {
+    return typeof message.reduction === 'number' && Number.isFinite(message.reduction) &&
+      typeof message.commit === 'boolean';
+  }
+  if (message.type !== 'stage-status' ||
+      !['ready', 'updating', 'pending', 'error'].includes(String(message.status))) return false;
+  return ['pointCount', 'segmentCount', 'faceCount'].every(key =>
+    message[key] === undefined || (typeof message[key] === 'number' && Number.isFinite(message[key])));
+}
+===== END FILE: artifacts/awl-suite/src/lib/ltcc/simplification-messages.ts =====
+
+===== BEGIN FILE: artifacts/awl-suite/src/lib/ltcc/pendulum-source.ts =====
+import type { DrawingDocument, DrawingSettings } from '../conway-way/drawing/types';
+import { resolveSimplificationTolerance } from './drawing-simplification';
+
+export const PENDULUM_SOURCE_SESSION_KEY = 'awl-ltcc-pendulum-source-v1';
+export const PENDULUM_FRAME_SESSION_KEY = 'awl-ltcc-pendulum-frame-v1';
+
+export type PendulumFrame = { width: number; height: number };
+
+export type PendulumSourceHandoff = {
+  format: 'awl-ltcc-pendulum-source';
+  version: 1;
+  document: DrawingDocument;
+  settings: DrawingSettings;
+  reduction: number;
+};
+
+export function clampPendulumReduction(value: number): number {
+  return Math.max(0, Math.min(1000, Number.isFinite(value) ? value : 0));
+}
+
+export function pendulumReductionFromTolerance(tolerance: number): number {
+  return clampPendulumReduction(tolerance / 20 * 1000);
+}
+
+/** The shared slider's normalized 0–20 setting, not its final pixel tolerance. */
+export function pendulumToleranceFromReduction(reduction: number): number {
+  return 20 * clampPendulumReduction(reduction) / 1000;
+}
+
+export function pendulumPixelToleranceFromReduction(reduction: number): number {
+  return resolveSimplificationTolerance(pendulumToleranceFromReduction(reduction));
+}
+
+export function pendulumDetailFromReduction(reduction: number): number {
+  return 100 - clampPendulumReduction(reduction) / 10;
+}
+
+export function pendulumReductionFromDetail(detail: number): number {
+  const boundedDetail = Math.max(0, Math.min(100, Number.isFinite(detail) ? detail : 100));
+  return clampPendulumReduction((100 - boundedDetail) * 10);
+}
+
+export function parsePendulumFrame(value: unknown): PendulumFrame | null {
+  if (!value || typeof value !== 'object') return null;
+  const frame = value as Record<string, unknown>;
+  if (typeof frame.width !== 'number' || typeof frame.height !== 'number' ||
+      !Number.isFinite(frame.width) || !Number.isFinite(frame.height) ||
+      frame.width <= 0 || frame.height <= 0 || frame.width > 100_000 || frame.height > 100_000) return null;
+  return { width: frame.width, height: frame.height };
+}
+
+export function parsePendulumSourceHandoff(value: unknown): PendulumSourceHandoff {
+  if (!value || typeof value !== 'object') throw new Error('The retained Chaotic Pendulums source is missing.');
+  const handoff = value as Record<string, unknown>;
+  if (handoff.format !== 'awl-ltcc-pendulum-source' || handoff.version !== 1 ||
+      !handoff.document || typeof handoff.document !== 'object' ||
+      !handoff.settings || typeof handoff.settings !== 'object' ||
+      typeof handoff.reduction !== 'number' || !Number.isFinite(handoff.reduction)) {
+    throw new Error('The retained Chaotic Pendulums source has an unsupported format.');
+  }
+  return {
+    format: 'awl-ltcc-pendulum-source',
+    version: 1,
+    document: handoff.document as DrawingDocument,
+    settings: handoff.settings as DrawingSettings,
+    reduction: clampPendulumReduction(handoff.reduction),
+  };
+}
+===== END FILE: artifacts/awl-suite/src/lib/ltcc/pendulum-source.ts =====
+
+===== BEGIN FILE: artifacts/awl-suite/src/components/DrawingWorkbench.tsx =====
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
+import { DocumentHistory, parseDrawingDocument, validateDrawingSettings, type DrawingRecorder } from '@/lib/conway-way/drawing/document';
+import { prepareDrawingAsync } from '@/lib/conway-way/drawing/client';
+import { defaultDrawingSettings, type DrawingSettings, type PreparedDrawing, type RibbonSettings } from '@/lib/conway-way/drawing/types';
+import { prepareLtccDrawingAsync } from '@/lib/ltcc/drawing-simplification-client';
+import {
+  isLtccToHostSimplificationMessage, LTCC_SIMPLIFICATION_MESSAGE_SOURCE,
+  type HostToLtccSimplificationMessage,
+} from '@/lib/ltcc/simplification-messages';
+import {
+  PENDULUM_FRAME_SESSION_KEY, PENDULUM_SOURCE_SESSION_KEY, parsePendulumFrame,
+  pendulumReductionFromTolerance, pendulumToleranceFromReduction,
+} from '@/lib/ltcc/pendulum-source';
+
+const SESSION_KEY = 'awl-conway-way-grid-v1';
+const SOURCE_SESSION_KEY = 'awl-conway-way-source-grid-v1';
+const SAVE_FORMAT = 'awl-drawing-workbench';
+
+type Props = {
+  recorder: DrawingRecorder; onClose: () => void;
+  initialMode?: 'classic' | 'ltcc';
+  /** When true, prepare the current drawing and open Conway Way immediately. */
+  autoOpenConway?: boolean;
+  /** Host-owned settings (e.g. shared with the live Railroad view). */
+  initialSettings?: DrawingSettings;
+  onSettingsChange?: (settings: DrawingSettings) => void;
+};
+
+const ink = '#f6e7c8', amber = '#e8b04a', panel = '#231f1b', line = '#5a4a36';
+const btn: CSSProperties = { minHeight: 36, padding: '5px 10px', borderRadius: 6, border: `1px solid ${amber}`,
+  background: '#3a2f22', color: ink, cursor: 'pointer', fontSize: 13 };
+const label: CSSProperties = { display: 'grid', gap: 2, fontSize: 12 };
+const box: CSSProperties = { border: `1px solid ${line}`, borderRadius: 8, padding: 10, display: 'grid', gap: 8 };
+
+/** Slider that commits one history entry per gesture (pointer up, key up, blur). */
+function Num({ name, value, min, max, step, onLive, onCommit }: {
+  name: string; value: number; min: number; max: number; step: number;
+  onLive: (v: number) => void; onCommit: () => void;
+}) {
+  return <label style={label}>
+    <span>{name}: <b>{value}</b></span>
+    <input type="range" min={min} max={max} step={step} value={value}
+      onChange={e => onLive(Number(e.target.value))}
+      onPointerUp={onCommit} onKeyUp={onCommit} onBlur={onCommit} />
+  </label>;
+}
+
+export default function DrawingWorkbench({ recorder, onClose, initialMode = 'ltcc', autoOpenConway = false, initialSettings, onSettingsChange }: Props) {
+  const historyRef = useRef<DocumentHistory<DrawingSettings> | null>(null);
+  if (!historyRef.current) historyRef.current = new DocumentHistory<DrawingSettings>(initialSettings ?? defaultDrawingSettings);
+  const history = historyRef.current;
+  const [settings, setSettings] = useState<DrawingSettings>(history.value);
+  const [, bumpHistory] = useState(0);
+  const [revision, setRevision] = useState(recorder.revision);
+  const [preview, setPreview] = useState<PreparedDrawing | null>(null);
+  /** Inputs (settings + record revision) the shown preview was completed for. */
+  const [previewKey, setPreviewKey] = useState('');
+  const [cancelledKey, setCancelledKey] = useState('');
+  const [progress, setProgress] = useState('');
+  const [error, setError] = useState('');
+  const [heavyRetry, setHeavyRetry] = useState(false);
+  const [status, setStatus] = useState('');
+  const [fallback, setFallback] = useState('');
+  const [conwayRevision, setConwayRevision] = useState(0);
+  const [conwayMode, setConwayMode] = useState<'classic' | 'ltcc'>(initialMode);
+  const [showConway, setShowConway] = useState(false);
+  const openConwayWhenReady = useRef(false);
+  const jobRef = useRef<{ cancel: () => void } | null>(null);
+  const conwayFrameRef = useRef<HTMLIFrameElement | null>(null);
+  const lastSentConwayKeyRef = useRef('');
+  const packetMessageRevisionRef = useRef(0);
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+  const revisionRef = useRef(revision);
+  const onSettingsChangeRef = useRef(onSettingsChange);
+  onSettingsChangeRef.current = onSettingsChange;
+  useEffect(() => {
+    if (!initialSettings || JSON.stringify(settingsRef.current) === JSON.stringify(initialSettings)) return;
+    settingsRef.current = initialSettings;
+    setSettings(initialSettings);
+  }, [initialSettings]);
+  // Report every settings change (live slider moves included) so the host's live view agrees.
+  useEffect(() => { onSettingsChangeRef.current?.(settings); }, [settings]);
+  revisionRef.current = revision;
+
+  // The direct Conway entry sends the untouched vector master and its current
+  // profile. LTCC owns simplification and polygon preparation after this point.
+  useEffect(() => {
+    if (!autoOpenConway) return;
+    const source = recorder.document;
+    if (!source.strokes.length) {
+      setStatus('Draw something first; Conway Way needs a retained vector drawing.');
+      setShowConway(false);
+      return;
+    }
+    let document = source;
+    try {
+      const rawFrame = sessionStorage.getItem(PENDULUM_FRAME_SESSION_KEY);
+      if (rawFrame) {
+        const frame = parsePendulumFrame(JSON.parse(rawFrame));
+        if (frame) {
+          document = { ...source, width: frame.width, height: frame.height };
+        }
+      }
+      sessionStorage.setItem(PENDULUM_SOURCE_SESSION_KEY, JSON.stringify({
+        format: 'awl-ltcc-pendulum-source',
+        version: 1,
+        document,
+        settings: settingsRef.current,
+        reduction: pendulumReductionFromTolerance(settingsRef.current.tolerance),
+      }));
+      sessionStorage.removeItem(SESSION_KEY);
+      sessionStorage.removeItem(SOURCE_SESSION_KEY);
+    } catch (error) {
+      setStatus(`Could not pass the retained vector drawing to Conway Way: ${error instanceof Error ? error.message : String(error)}`);
+      setShowConway(false);
+      return;
+    }
+    setConwayRevision(current => current || 1);
+    setShowConway(true);
+    setStatus('Opening Conway Way with the full retained drawing.');
+  }, [autoOpenConway, recorder.document]);
+
+  // Throttled subscription: physics may record many samples per frame.
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const off = recorder.subscribe(() => {
+      if (timer) return;
+      timer = setTimeout(() => { timer = null; setRevision(recorder.revision); }, 250);
+    });
+    return () => { off(); if (timer) clearTimeout(timer); };
+  }, [recorder]);
+
+  const runPreview = useCallback((heavy: boolean) => {
+    jobRef.current?.cancel();
+    const doc = recorder.document;
+    const key = `${revisionRef.current}|${JSON.stringify(settingsRef.current)}|${conwayMode}`;
+    setCancelledKey('');
+    if (!doc.strokes.length) { setPreview(null); setPreviewKey(key); setProgress(''); setError(''); return; }
+    setError(''); setHeavyRetry(false); setProgress(heavy ? 'Heavy attempt running…' : 'Preparing preview…');
+    const job = conwayMode === 'ltcc'
+      ? prepareLtccDrawingAsync(doc, settingsRef.current, { heavy, onProgress: setProgress })
+      : prepareDrawingAsync(doc, settingsRef.current, { heavy, onProgress: setProgress });
+    jobRef.current = job;
+    job.promise.then((result: PreparedDrawing) => {
+      if (jobRef.current !== job) return;
+      setPreview(result); setPreviewKey(key); setProgress(''); jobRef.current = null;
+      if (openConwayWhenReady.current) {
+        openConwayWhenReady.current = false;
+        transferPacketToConway(result.packet, result.cells);
+      }
+    }, (err: unknown) => {
+      if (jobRef.current !== job) return;
+      jobRef.current = null; setProgress('');
+      const wasOpeningConway = openConwayWhenReady.current;
+      openConwayWhenReady.current = false;
+      if (wasOpeningConway) setShowConway(false);
+      const text = err instanceof Error ? err.message : String(err);
+      if (/cancel/i.test(text)) return;
+      setError(`${text} The last completed preview is kept.`);
+      setHeavyRetry(!heavy && /limit|heavy|retry/i.test(text));
+    });
+  }, [recorder, conwayMode]);
+
+  // Debounced live preview of the input; the last completed preview stays visible meanwhile.
+  const currentKey = `${revision}|${JSON.stringify(settings)}|${conwayMode}`;
+  const stale = !!preview && previewKey !== currentKey;
+  useEffect(() => {
+    if (autoOpenConway) return;
+    // A cancel holds until the inputs actually change or the user explicitly retries.
+    if (cancelledKey === currentKey || previewKey === currentKey) return;
+    const t = setTimeout(() => runPreview(false), 350);
+    return () => clearTimeout(t);
+  }, [autoOpenConway, currentKey, cancelledKey, previewKey, runPreview]);
+  const cancelPreview = () => {
+    jobRef.current?.cancel(); jobRef.current = null;
+    setCancelledKey(currentKey); setProgress('');
+    setStatus('Preview cancelled. The older picture stays visible but cannot be sent until a preview completes for the current inputs.');
+  };
+  useEffect(() => () => jobRef.current?.cancel(), []);
+
+  const live = (next: DrawingSettings) => { settingsRef.current = next; setSettings(next); };
+  const commit = () => {
+    if (JSON.stringify(history.value) === JSON.stringify(settingsRef.current)) return;
+    history.commit(settingsRef.current); bumpHistory(v => v + 1);
+  };
+  const setNow = (next: DrawingSettings) => { setSettings(next); settingsRef.current = next; commit(); };
+  const ribbon = (patch: Partial<RibbonSettings>) => ({ ...settings, ribbon: { ...settings.ribbon, ...patch } });
+  const undoSettings = () => { if (history.undo()) { setSettings(history.value); bumpHistory(v => v + 1); } };
+  const redoSettings = () => { if (history.redo()) { setSettings(history.value); bumpHistory(v => v + 1); } };
+
+  const transferPacketToConway = (packet: PreparedDrawing['packet'], cells: number) => {
+    const text = JSON.stringify(packet);
+    try { sessionStorage.setItem(SESSION_KEY, text); }
+    catch { setShowConway(false); setFallback(text); setStatus('Browser storage is unavailable. Copy the drawing JSON below and paste it into Conway Way.'); return; }
+    try { sessionStorage.setItem(SOURCE_SESSION_KEY, text); }
+    catch { /* The prepared packet remains available through the regular transfer key. */ }
+    lastSentConwayKeyRef.current = `${revisionRef.current}|${JSON.stringify(settingsRef.current)}|${conwayMode}`;
+    const existingFrame = conwayRevision > 0 && conwayMode === 'ltcc' && conwayFrameRef.current?.contentWindow;
+    if (existingFrame) {
+      const message: HostToLtccSimplificationMessage = {
+        source: LTCC_SIMPLIFICATION_MESSAGE_SOURCE,
+        type: 'prepared-update',
+        revision: ++packetMessageRevisionRef.current,
+      };
+      existingFrame.postMessage(message, window.location.origin);
+    }
+    setConwayRevision(v => v + 1);
+    setShowConway(true);
+    setStatus(`Sent ${packet.segments.length} segments (${cells} cells) to Conway Way.`);
+  };
+
+  const selectConwayWay = () => {
+    if (conwayRevision) {
+      setShowConway(true);
+      return;
+    }
+    if (preview && !stale) {
+      transferPacketToConway(preview.packet, preview.cells);
+      return;
+    }
+    if (!recorder.document.strokes.length) {
+      setStatus('Draw something first; Conway Way needs a vector drawing to open.');
+      return;
+    }
+    openConwayWhenReady.current = true;
+    setShowConway(true);
+    setStatus('Preparing the current drawing, then opening Conway Way…');
+    runPreview(false);
+  };
+
+  const sendToConway = async (copy: boolean) => {
+    setFallback('');
+    if (!preview || stale) { setStatus('The preview is not current. Wait for it to finish (or press Retry preview), then try again.'); return; }
+    const text = JSON.stringify(preview.packet);
+    if (copy) {
+      try { await navigator.clipboard.writeText(text); setStatus(`Copied ${preview.packet.segments.length} segments.`); }
+      catch { setFallback(text); setStatus('Clipboard unavailable. Select and copy the text below.'); }
+      return;
+    }
+    if (conwayRevision && !window.confirm('Rebuild Conway Result replaces the drawing loaded in the Conway window with this preview. Its current recipe and result there will be reset. Continue?')) {
+      return;
+    }
+    transferPacketToConway(preview.packet, preview.cells);
+  };
+
+  useEffect(() => {
+    const onMessage = (event: MessageEvent<unknown>) => {
+      if (event.origin !== window.location.origin || event.source !== conwayFrameRef.current?.contentWindow ||
+          !isLtccToHostSimplificationMessage(event.data)) return;
+      const message = event.data;
+      if (message.type === 'detail-change') {
+        const next = { ...settingsRef.current, tolerance: pendulumToleranceFromReduction(message.reduction) };
+        settingsRef.current = next;
+        setSettings(next);
+        if (message.commit && JSON.stringify(history.value) !== JSON.stringify(next)) {
+          history.commit(next);
+          bumpHistory(value => value + 1);
+        }
+        return;
+      }
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [history]);
+
+  useEffect(() => {
+    if (!showConway || !conwayRevision || conwayMode !== 'ltcc') return;
+    const message: HostToLtccSimplificationMessage = {
+      source: LTCC_SIMPLIFICATION_MESSAGE_SOURCE,
+      type: 'detail-profile',
+      reduction: pendulumReductionFromTolerance(settings.tolerance),
+    };
+    conwayFrameRef.current?.contentWindow?.postMessage(message, window.location.origin);
+  }, [settings.tolerance, showConway, conwayRevision, conwayMode]);
+
+  useEffect(() => {
+    if (autoOpenConway || !showConway || !conwayRevision || conwayMode !== 'ltcc' || !preview || stale || progress) return;
+    const key = `${revision}|${JSON.stringify(settings)}|${conwayMode}`;
+    if (lastSentConwayKeyRef.current === key) return;
+    const text = JSON.stringify(preview.packet);
+    try {
+      sessionStorage.setItem(SESSION_KEY, text);
+      sessionStorage.setItem(SOURCE_SESSION_KEY, text);
+    } catch (storageError) {
+      setStatus(`Could not update LTCC input: ${storageError instanceof Error ? storageError.message : String(storageError)}`);
+      return;
+    }
+    lastSentConwayKeyRef.current = key;
+    const message: HostToLtccSimplificationMessage = {
+      source: LTCC_SIMPLIFICATION_MESSAGE_SOURCE,
+      type: 'prepared-update',
+      revision: ++packetMessageRevisionRef.current,
+    };
+    conwayFrameRef.current?.contentWindow?.postMessage(message, window.location.origin);
+  }, [autoOpenConway, showConway, conwayRevision, conwayMode, preview, stale, progress, revision, settings]);
+
+  const save = () => {
+    const text = JSON.stringify({ format: SAVE_FORMAT, version: 1, document: recorder.document, settings }, null, 1);
+    const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+    const a = document.createElement('a'); a.href = url; a.download = `awl-drawing-${Date.now()}.json`; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+    setStatus('Saved master drawing and settings.');
+  };
+  const load = async (file: File | undefined) => {
+    if (!file) return;
+    if (file.size > 40_000_000) { setStatus(`Load failed: ${file.name} is ${(file.size / 1e6).toFixed(1)} MB; the limit is 40 MB. Previous drawing kept.`); return; }
+    try {
+      const data = JSON.parse(await file.text());
+      const wrapped = data && data.format === SAVE_FORMAT;
+      if (wrapped && data.version !== 1) throw new Error(`Unsupported workbench version ${data.version}.`);
+      const doc = parseDrawingDocument(JSON.stringify(wrapped ? data.document : data));
+      const nextSettings = wrapped && data.settings ? validateDrawingSettings(data.settings) : settings;
+      recorder.load(doc);
+      setNow(nextSettings);
+      setRevision(recorder.revision);
+      setStatus(`Loaded ${doc.strokes.length} strokes. The canvas painting is unchanged; only the vector record was replaced.`);
+    } catch (err) { setStatus(`Load failed: ${err instanceof Error ? err.message : String(err)}. Previous drawing kept.`); }
+  };
+
+  // Partition edges come precomputed from the worker graph (no synchronous geometry on the UI thread).
+  const partitionLines = ((preview as (PreparedDrawing & { previewPartitions?: { a: { x: number; y: number }; b: { x: number; y: number } }[] }) | null)
+    ?.previewPartitions) ?? [];
+  const fills = preview?.packet.polygonFills;
+  const doc = recorder.document;
+  const vb = `0 0 ${doc.width} ${doc.height}`;
+  const r = settings.ribbon;
+  const fullModuleDisplay = showConway && conwayRevision > 0;
+  return <div role="dialog" aria-label="Drawing to Conway workbench" style={{ position: 'fixed', inset: 0, zIndex: 80,
+    background: 'rgba(20,16,12,.82)', display: 'grid', placeItems: 'center', padding: 8 }}>
+    <div style={{ background: panel, color: ink, border: `2px solid ${amber}`, borderRadius: 10,
+      width: fullModuleDisplay ? 'min(1600px,100%)' : 'min(1200px,100%)',
+      height: fullModuleDisplay ? 'calc(100dvh - 16px)' : undefined,
+      maxHeight: 'calc(100dvh - 16px)', overflow: fullModuleDisplay ? 'hidden' : 'auto',
+      padding: fullModuleDisplay ? 8 : 12, display: 'grid',
+        gridTemplateRows: fullModuleDisplay ? 'auto minmax(0, 1fr)' : undefined, gap: 10, fontSize: 13 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+        <strong style={{ fontSize: 16 }}>{autoOpenConway ? 'Conway Way' : 'Drawing to Conway'}</strong>
+        <div role="group" aria-label="Conway engine" style={{ display: 'flex', gap: 4 }}>
+          {(['classic', 'ltcc'] as const).map(mode => <button key={mode} type="button"
+            style={{ ...btn, background: conwayMode === mode ? amber : '#3a2f22', color: conwayMode === mode ? '#231f1b' : ink }}
+            aria-pressed={conwayMode === mode} onClick={() => setConwayMode(mode)}
+            title={mode === 'ltcc' ? 'LaBudde TRUCHET curvilinear Conway' : 'Classic Conway Way'}
+            data-testid={`button-workbench-engine-${mode}`}>{mode === 'ltcc' ? 'LTCC' : 'Classic'}</button>)}
+        </div>
+        {conwayMode !== 'ltcc' && <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, flex: '1 1 260px', maxWidth: 420 }}
+          data-testid="workbench-header-simplify">
+          <span style={{ whiteSpace: 'nowrap' }}>Simplification <b>{Math.round(settings.tolerance / 20 * 100)}%</b></span>
+          <input type="range" min={0} max={100} step={1}
+            value={Math.round(settings.tolerance / 20 * 100)} style={{ flex: 1, accentColor: amber }}
+            onChange={e => live({ ...settings, tolerance: 20 * Number(e.target.value) / 100 })}
+            onPointerUp={commit} onKeyUp={commit} onBlur={commit} data-testid="slider-workbench-header-simplify" />
+          <span style={{ opacity: .7, fontSize: 10, whiteSpace: 'nowrap' }}>Higher removes more points</span>
+          <span style={{ opacity: .75, fontSize: 11, whiteSpace: 'nowrap' }}>{progress ? 'Updating...' : stale ? 'Stale' : 'Preview current'}</span>
+        </label>}
+        {fullModuleDisplay && !autoOpenConway && <button type="button" style={{ ...btn, background: amber, color: '#231f1b' }}
+          disabled={!preview || stale || !!progress}
+          onClick={() => sendToConway(false)}
+          data-testid="button-update-conway-embedded">
+          Update Conway
+        </button>}
+        <button type="button" style={btn} onClick={onClose} data-testid="button-workbench-close">Close</button>
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: fullModuleDisplay ? 'minmax(0, 1fr)' : 'repeat(auto-fit,minmax(300px,1fr))',
+        gap: 10, minHeight: fullModuleDisplay ? 0 : undefined }}>
+        {!fullModuleDisplay && <div style={{ display: 'grid', gap: 10, alignContent: 'start' }}>
+          <section style={box} aria-label="Vector record">
+            <b>Vector record</b>
+            <span role="status">Frame {doc.width} x {doc.height} ({doc.width === doc.height ? 'square' : `${(doc.width / doc.height).toFixed(3)}:1`}). {doc.strokes.length} strokes,
+              {' '}{doc.strokes.reduce((n, s) => n + s.points.length, 0)} points. {recorder.status}</span>
+            <span style={{ opacity: .8 }}>Captures centerlines from manual lines, arcs, Enso strokes (with sampled style colors), pendulums,
+              gravity pens, auto-draw lines, Kolam loops and Recursive Enso output. Bristles, stamps, smears, filters and imported images stay
+              raster only and are not part of this record. Artwork painted before this session has no vectors.</span>
+            {doc.rasterNotice && <span style={{ color: '#f3b27a' }}>{doc.rasterNotice}</span>}
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              <button type="button" style={btn} disabled={!recorder.canUndo}
+                onClick={() => { recorder.undo(); setRevision(recorder.revision); }}>Undo vector stroke</button>
+              <button type="button" style={btn} disabled={!recorder.canRedo}
+                onClick={() => { recorder.redo(); setRevision(recorder.revision); }}>Redo vector stroke</button>
+              <button type="button" style={btn} onClick={save}>Save drawing</button>
+              <label style={{ ...btn, display: 'inline-flex', alignItems: 'center' }}>Load drawing
+                <input type="file" accept=".json,application/json" hidden onChange={e => { load(e.target.files?.[0]); e.target.value = ''; }} />
+              </label>
+            </div>
+            <span style={{ opacity: .7, fontSize: 11 }}>Vector Undo here does not erase paint. Canvas Undo and Clear keep the record in step automatically.</span>
+          </section>
+
+          <section style={box} aria-label="Path detail">
+            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+              <b>Path detail</b>
+              <span style={{ display: 'flex', gap: 4 }}>
+                <button type="button" style={btn} disabled={!history.canUndo} onClick={undoSettings}>Undo</button>
+                <button type="button" style={btn} disabled={!history.canRedo} onClick={redoSettings}>Redo</button>
+              </span>
+            </div>
+            <span style={{ fontSize: 11, opacity: .75 }}>Simplify tolerance is in the header, beside the preview status.</span>
+            <Num name="Minimum feature size (px, opt-in)" value={settings.minimumFeature} min={0} max={40} step={0.5}
+              onLive={v => live({ ...settings, minimumFeature: v })} onCommit={commit} />
+            <label><input type="checkbox" checked={settings.removeTinyLoops}
+              onChange={e => setNow({ ...settings, removeTinyLoops: e.target.checked })} /> Remove tiny loops</label>
+            <label><input type="checkbox" checked={settings.sealNearbyEndpoints}
+              onChange={e => setNow({ ...settings, sealNearbyEndpoints: e.target.checked })} />
+              Seal only clear, unambiguous endpoint gaps</label>
+            <Num name="Endpoint join distance (% of short frame side)" value={settings.endpointJoinPercent}
+              min={0} max={5} step={0.25}
+              onLive={v => live({ ...settings, endpointJoinPercent: v })} onCommit={commit} />
+            <div style={{ display: 'flex', gap: 6 }}>
+              {(['lines', 'ribbons'] as const).map(mode => <button key={mode} type="button" aria-pressed={settings.interpretation === mode}
+                style={{ ...btn, background: settings.interpretation === mode ? amber : btn.background, color: settings.interpretation === mode ? '#231f1b' : ink }}
+                onClick={() => setNow({ ...settings, interpretation: mode })}>
+                {mode === 'lines' ? 'Lines and enclosed regions' : 'Ribbon polygons'}</button>)}
+            </div>
+          </section>
+
+          {settings.interpretation === 'ribbons' && <section style={box} aria-label="Ribbon settings">
+            <b>Ribbon geometry</b>
+            <label style={label}>Width mode
+              <select value={r.widthMode} onChange={e => setNow(ribbon({ widthMode: e.target.value as RibbonSettings['widthMode'] }))}>
+                <option value="constant">Constant</option><option value="velocity">Velocity (recorded speed only)</option>
+                <option value="curvature">Curvature</option>
+              </select></label>
+            <Num name="Width" value={r.width} min={1} max={120} step={1} onLive={v => live(ribbon({ width: v }))} onCommit={commit} />
+            {r.widthMode !== 'constant' && <>
+              <Num name="Minimum width" value={r.minWidth} min={0} max={120} step={1} onLive={v => live(ribbon({ minWidth: v }))} onCommit={commit} />
+              <Num name="Maximum width" value={r.maxWidth} min={1} max={200} step={1} onLive={v => live(ribbon({ maxWidth: v }))} onCommit={commit} />
+              <Num name="Smoothing" value={r.smoothing} min={0} max={1} step={0.05} onLive={v => live(ribbon({ smoothing: v }))} onCommit={commit} />
+              <label><input type="checkbox" checked={r.reverse} onChange={e => setNow(ribbon({ reverse: e.target.checked }))} /> Reverse response</label>
+            </>}
+            <label style={label}>Crossbar spacing
+              <select value={r.spacingMode} onChange={e => setNow(ribbon({ spacingMode: e.target.value as RibbonSettings['spacingMode'] }))}>
+                <option value="regular">Regular</option><option value="golden">Golden ratio intervals</option>
+              </select></label>
+            {r.spacingMode === 'regular'
+              ? <Num name="Spacing (px along path)" value={r.spacing} min={2} max={300} step={1} onLive={v => live(ribbon({ spacing: v }))} onCommit={commit} />
+              : <>
+                <Num name="Golden scale" value={r.spacing} min={2} max={300} step={1} onLive={v => live(ribbon({ spacing: v }))} onCommit={commit} />
+                <Num name="Golden spread" value={r.goldenSpread} min={0} max={5} step={1} onLive={v => live(ribbon({ goldenSpread: v }))} onCommit={commit} />
+                <Num name="Seed" value={r.seed} min={1} max={99999} step={1} onLive={v => live(ribbon({ seed: v }))} onCommit={commit} />
+              </>}
+            <Num name="Minimum gap" value={r.minGap} min={1} max={300} step={1} onLive={v => live(ribbon({ minGap: v }))} onCommit={commit} />
+            <Num name="Maximum gap" value={r.maxGap} min={2} max={600} step={1} onLive={v => live(ribbon({ maxGap: v }))} onCommit={commit} />
+            <span style={{ opacity: .7, fontSize: 11 }}>Gaps are distances along the centerline, not polygon areas.</span>
+            <label><input type="checkbox" checked={r.taperTips} onChange={e => setNow(ribbon({ taperTips: e.target.checked }))} /> Taper end tips to points</label>
+            <label style={label}>End cap
+              <select value={r.cap} onChange={e => setNow(ribbon({ cap: e.target.value as RibbonSettings['cap'] }))}>
+                <option value="butt">Butt</option><option value="square">Square</option>
+              </select></label>
+          </section>}
+        </div>}
+
+        <div style={{ display: 'grid', gap: 10, alignContent: fullModuleDisplay ? 'stretch' : 'start',
+          gridTemplateRows: fullModuleDisplay ? 'auto minmax(0, 1fr)' : undefined, minHeight: fullModuleDisplay ? 0 : undefined }}>
+          {!autoOpenConway && <div role="tablist" aria-label="Drawing workflow" style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            <button type="button" style={{ ...btn, background: !showConway ? amber : btn.background, color: !showConway ? '#231f1b' : ink }}
+              aria-pressed={!showConway} onClick={() => setShowConway(false)} data-testid="tab-drawing-preview">Drawing preview</button>
+            <button type="button" style={{ ...btn, background: showConway ? amber : btn.background, color: showConway ? '#231f1b' : ink }}
+              aria-pressed={showConway} onClick={selectConwayWay}
+              data-testid="tab-conway-way">Conway Way</button>
+          </div>}
+          {showConway && conwayRevision ? <iframe ref={conwayFrameRef}
+            key={conwayMode === 'ltcc' ? 'ltcc-shared-simplification' : `${conwayRevision}-classic`}
+            title="Conway Way · Chaotic Pendulums"
+            src={`${import.meta.env.BASE_URL}conway-way?embedded=1&source=pendulum&mode=${conwayMode}&modeControl=outer${autoOpenConway
+              ? '&rawDrawing=1'
+              : conwayMode === 'ltcc' ? '&torus=1&resolutionPrepared=1'
+              : `&revision=${conwayRevision}&resolution=${Math.round(100 - pendulumReductionFromTolerance(settings.tolerance) / 10)}&resolutionPrepared=1`}`}
+            onLoad={() => {
+              if (conwayMode !== 'ltcc') return;
+              const message: HostToLtccSimplificationMessage = {
+                source: LTCC_SIMPLIFICATION_MESSAGE_SOURCE,
+                type: 'detail-profile',
+                reduction: pendulumReductionFromTolerance(settingsRef.current.tolerance),
+              };
+              conwayFrameRef.current?.contentWindow?.postMessage(message, window.location.origin);
+            }}
+            style={{ display: 'block', width: '100%', height: fullModuleDisplay ? '100%' : 'min(68dvh, 680px)',
+              minHeight: fullModuleDisplay ? 0 : 320, border: 0, borderRadius: 6, background: '#f6f2e9' }} />
+          : <section style={box} aria-label="Preview">
+            {conwayMode !== 'ltcc' && <b>Working preview</b>}
+            {conwayMode !== 'ltcc' && <svg viewBox={vb} style={{ width: '100%', aspectRatio: `${doc.width} / ${doc.height}`, background: '#14110e', borderRadius: 6 }}
+              data-testid="svg-workbench-preview">
+              <rect x={0} y={0} width={doc.width} height={doc.height} fill="none" stroke={line} strokeDasharray="6 4" />
+              {preview?.packet.polygons?.map((poly, i) => <polygon key={`c${i}`} points={poly.map(p => `${p.x},${p.y}`).join(' ')}
+                fill={fills?.[i]?.color ?? `hsl(${(i * 47) % 360} 45% 45% / .22)`}
+                fillOpacity={fills?.[i] ? fills[i]!.opacity : undefined} stroke="none" />)}
+              {preview?.packet.segments.map((sg, i) => <line key={`s${i}`} x1={sg.a.x} y1={sg.a.y} x2={sg.b.x} y2={sg.b.y}
+                stroke={sg.color} strokeOpacity={sg.opacity ?? 1} strokeWidth={1.25} vectorEffect="non-scaling-stroke" />)}
+              {partitionLines.map(({ a, b }, i) => <line key={`p${i}`} x1={a.x} y1={a.y} x2={b.x} y2={b.y}
+                stroke="#9fd3ff" strokeWidth={1.5} strokeDasharray="5 4" vectorEffect="non-scaling-stroke" />)}
+            </svg>}
+            {!doc.strokes.length && <span>Nothing recorded yet. Draw on the canvas, run pendulums, or render Recursive Enso.</span>}
+            {preview && conwayMode !== 'ltcc' && <span style={{ fontSize: 11, opacity: .8 }} data-testid="text-preview-legend">Shows the Conway packet: converted segments (ribbon outlines when Ribbon polygons is on), cells (source ring colours where retained; other negative spaces get indicative tints){partitionLines.length ? <>, and <span style={{ color: '#9fd3ff' }}>dashed blue partition lines ({partitionLines.length})</span> added only to split loop-surrounding regions</> : ''}.</span>}
+            {preview && conwayMode !== 'ltcc' && <span data-testid="text-workbench-counts">Points {preview.sourcePoints} source / {preview.workingPoints} working
+              {' '}· {preview.packet.segments.length} segments · {preview.cells} cells</span>}
+            {conwayMode === 'ltcc' && preview && <span data-testid="text-workbench-counts">
+              {preview.sourcePoints} recorded → {preview.workingPoints} working points · {preview.packet.segments.length} segments · {preview.cells} faces
+            </span>}
+            {stale && <span role="status" style={{ color: '#f3d27a' }}>Older preview shown (inputs changed). Open and Copy are disabled until it is current.</span>}
+            {progress && <span role="status">{progress} <button type="button" style={btn} onClick={cancelPreview}>Cancel</button></span>}
+            {cancelledKey === currentKey && !progress && <button type="button" style={btn} onClick={() => runPreview(false)}>Retry preview</button>}
+            {error && <span role="alert" style={{ color: '#ffb4a0' }}>{error}</span>}
+            {heavyRetry && <button type="button" style={btn} onClick={() => runPreview(true)}>Try heavy attempt</button>}
+            {preview?.warnings.map((w, i) => <span key={i} style={{ color: '#f3d27a' }}>{w}</span>)}
+          </section>}
+          {!fullModuleDisplay && <section style={box} aria-label="Conway transfer">
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              {conwayRevision > 0 && <button type="button" style={{ ...btn, background: amber, color: '#231f1b' }}
+                disabled={!preview || stale} onClick={() => sendToConway(false)} data-testid="button-update-conway">
+                Update Conway from current drawing</button>}
+              <button type="button" style={btn} disabled={!preview || stale} onClick={() => sendToConway(true)}>Copy drawing JSON</button>
+            </div>
+            {conwayMode === 'ltcc' && <span style={{ opacity: .82, fontSize: 11 }}>
+              LTCC uses the same simplification profile as the master drawing and preview. Every change rebuilds from the retained recorded paths.
+            </span>}
+            {conwayMode !== 'ltcc' && <span style={{ opacity: .75, fontSize: 11 }}>Changing detail updates this preview only. Use “Update Conway from current drawing” to replace the drawing already loaded in Conway Way.</span>}
+            {status && <span role="status">{status}</span>}
+            {fallback && <textarea readOnly value={fallback} onFocus={e => e.currentTarget.select()} style={{ minHeight: 90, color: '#111' }} />}
+          </section>}
+        </div>
+      </div>
+    </div>
+  </div>;
+}
+===== END FILE: artifacts/awl-suite/src/components/DrawingWorkbench.tsx =====
+
+===== app-6.tsx (DrawingWorkbench & simplify wiring only) =====
+import { simplifyLivePath, resolveDrawingWidth } from './app6/drawingControls';
+import { simplifyDrawingDocumentAsync } from '@/lib/ltcc/drawing-simplification-client';
+import { DrawingRecorder } from '@/lib/conway-way/drawing/document';
+import type { DrawingPoint } from '@/lib/conway-way/drawing/types';
+import type { DrawingDocument, RecordedStroke } from '@/lib/conway-way/drawing/types';
+import { defaultDrawingSettings, type DrawingSettings, type RibbonSettings } from '@/lib/conway-way/drawing/types';
+import DrawingWorkbench from '@/components/DrawingWorkbench';
+
+  const [showWorkbench, setShowWorkbench] = useState(false);
+  const [workbenchInitialMode, setWorkbenchInitialMode] = useState<'classic' | 'ltcc'>('ltcc');
+  const [workbenchAutoOpen, setWorkbenchAutoOpen] = useState(false);
+  // Railroad view: rails from the retained structural paths on their own layer.
+  // Shared with DrawingWorkbench so Conway ribbon export matches the live tracks.
+  const [drawingSettings, setDrawingSettings] = useState<DrawingSettings>(() => ({
+    ...defaultDrawingSettings, tolerance: 10,
+    ribbon: { ...defaultDrawingSettings.ribbon },
+  }));
+  const [conwayVectorPenEnabled, setConwayVectorPenEnabled] = useState(true);
+  const [vectorEditMode, setVectorEditMode] = useState(false);
+
+
+          simplify={{
+            tolerance: drawingSettings.tolerance,
+            setTolerance: (v: number) => setDrawingSettings(prev => ({ ...prev, tolerance: v })),
+            vectorPenEnabled: conwayVectorPenEnabled,
+            setVectorPenEnabled: (enabled: boolean) => {
+              setConwayVectorPenEnabled(enabled);
+              if (!enabled) setVectorEditMode(false);
+            },
+            editDots: vectorEditMode,
+            setEditDots: setVectorEditMode,
+            openWorkbench: () => { setWorkbenchInitialMode('ltcc'); setWorkbenchAutoOpen(false); setShowWorkbench(true); },
+          }}
+
+          onOpenWorkbench={(mode, autoOpen = false) => {
+            setWorkbenchInitialMode(mode);
+            setWorkbenchAutoOpen(autoOpen);
+            setShowWorkbench(true);
+          }} />
+
+      {showWorkbench && recorderRef.current && (
+        <DrawingWorkbench recorder={recorderRef.current} onClose={() => setShowWorkbench(false)}
+          initialMode={workbenchInitialMode} autoOpenConway={workbenchAutoOpen}
+          initialSettings={drawingSettings} onSettingsChange={setDrawingSettings} />
+      )}

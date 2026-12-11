@@ -1,0 +1,141 @@
+CONWAY-WAYFARING MORPHING — SAVED DISCUSSION BRIEF
+Saved: 2026-12-06
+
+STATUS AND PERMISSION
+This preserves the user's proposal, Gemini's supplied code reference, and the
+engineering discussion. It is not an implementation plan approved for building.
+The architecture is reasonably developed; the combined system is not implemented
+or validated. Do not describe it as a working smart morph.
+Nothing in this proposal authorizes removing existing mesh rendering, controls,
+saves, effects, or other functionality.
+
+WHAT THE USER WANTS TO RETURN TO LATER
+Morph between drawings, grids, wire structures, faceted Conway objects, and solids
+whose vertex/edge/face counts need not match. Retain their "Conway-ness":
+connectivity, ordered faces, and operation ancestry where available, not merely
+point positions. Display lines, solids, translucent layers and depth-of-field
+effects as supported by the host.
+
+The user calls this morphing; dictated "morphine" means morphing. Their references
+to vertex memories include the broader connected structure, not just positions.
+They asked to retain this discussion separately so it survives loss of chat.
+
+ORIGINAL GEMINI CODE — PRESERVED SOURCE
+The complete supplied TypeScript remains at this workspace-relative path:
+attached_assets/Pasted-export-type-Vec3-readonly-number-number-number-export-i_1796531727523.txt
+
+That original is 8,979 bytes. It is a reference submission, not installed code,
+and has not been tested or licensed for reuse by this review.
+Read the original file before implementing; this brief is not a replacement.
+
+WHAT GEMINI'S SUBMISSION ACTUALLY IMPLEMENTS
+- MorphGraph: Vec3 vertex positions plus struts containing endpoint indices.
+- createMorphPlan: compare normalized source and target shapes, choose starting
+  anchors for each target vertex from nearby source vertices or source struts.
+- Matching uses position and an optional radial-direction penalty.
+- Keep endpoint motion in original coordinates; normalization is for matching.
+- evaluateMorphPlan: interpolate cached start/end positions with linear or
+  smoothstep easing and interpolate strut strengths.
+- Can represent 2D inputs with z=0 and accept unequal source/target counts.
+- Expensive correspondence preparation is separate from animation evaluation.
+
+KNOWN LIMITATIONS OF THAT SUBMISSION
+- No polygon-face representation, face matching, Conway execution, SDF evaluator,
+  renderer, collision checking, or topology-validity guarantee.
+- The number of moving points is the target vertex count. Source features can
+  merge or disappear during matching; the full source is not faithfully retained.
+- Target struts start at strength 0.25. The starting frame is therefore not
+  guaranteed to be exactly the source graph.
+- At the destination, intended target geometry can be present, but validation and
+  exact endpoint behavior still need tests, including malformed inputs.
+- Matching is a local geometric heuristic, not a globally consistent structural
+  assignment. It does not align arbitrary rotations or understand Conway roles.
+- The source-strut projection stage chooses by spatial distance; it does not
+  consistently carry the earlier angular score into that choice.
+- Many-to-one matches, crossings, collapses, invalid indices, empty graphs,
+  duplicate struts, and non-finite input require defined handling.
+- Face planarity, winding, holes, boundary loops and self-intersections are absent.
+- Preparation scans source points and struts for each target point; dense drawing
+  inputs need budgets/acceleration. Frame evaluation still allocates arrays.
+- A visual strut weight is not automatically a physical rod radius or SDF blend.
+  The renderer must define its meaning.
+
+ARCHITECTURE DISCUSSED — NOT YET CHOSEN IN EVERY DETAIL
+1. Preserve immutable source and destination documents.
+   Store positions, shared edge connectivity, ordered polygon faces where known,
+   boundaries/holes, frame and coordinates, appearance, stable identities,
+   and operation ancestry where available.
+2. Build a renderer-independent correspondence/transition plan.
+   Use Conway ancestry or feature roles when available; use geometric matching
+   as a fallback. Unequal counts require explicit split/merge/birth/death rules.
+   Preserve exact endpoint documents rather than relying on heuristic matching
+   to reconstruct them.
+3. A worker may prepare correspondences and perform expensive Conway/topology
+   calculations. Keep it separate from the renderer. Cache the plan, support
+   cancellation and budgets; avoid recalculating matching for style changes.
+4. The existing renderer displays the evolving structure. Rendering triangles
+   are not the authoritative logical faces.
+5. Returning a result to a host should preserve authoritative geometry as an
+   editable layer, not force a rerun of a heuristic polygon finder.
+
+TWO DIFFERENT TRANSITIONS
+A. Structural morph: move points and update visible edges/faces. Unequal topology
+   needs explicit handling. Moving polygon corners can create warped or crossed
+   faces; do not promise valid solids at every intermediate frame.
+B. Conway-operation animation: for related objects, use known construction
+   relationships (edge midpoints, face centers, ancestry) to animate the
+   operation. Developing edge patterns on a fixed surface is another valid
+   artistic presentation, distinct from changing the solid silhouette.
+
+Exact endpoints and a pleasing visual transition are separate requirements.
+A completed Conway result can be valid even when intermediate animation is an
+artistic interpolation rather than another formally valid Conway polyhedron.
+
+OPTIONAL SDF DISCUSSION — RETAIN AS REFERENCE, NOT A REQUIREMENT
+The user explored keeping a mathematical surface/strut representation to avoid
+the workshop's repeated sampled-field-to-mesh reconstruction.
+- SDF capsules/rods can depict struts; spheres can depict nodes.
+- SDF recipes do not replace explicit edge/face connectivity or ancestry.
+- Direct raymarching avoids extracted surface triangles for a preview, but
+  raymarching an existing coarse grid cannot recover detail already lost.
+- Analytical or otherwise higher-fidelity field evaluation is needed for the
+  full sharpness benefit. Direct rendering is not automatically faster.
+- A structural plan could guide an implicit solid morph, but no such combined
+  algorithm has been supplied or validated.
+- Hybrid rendering requires consistent depth; layered transparency and depth
+  of field add costs. Fur/textures/effects are separate capabilities, not free.
+
+The user subsequently set raymarching aside as the direction to pursue now.
+Do not revive it as a prerequisite. Keep existing mesh functionality intact.
+
+WHY THE FUZZY HELPER LOOKED ROUGH AT MAXIMUM SHARPNESS
+The discussion distinguished original polygon rendering from reconstructing a
+mesh after sampling an SDF. Zero added blur does not undo sampling error.
+Grid resolution, extraction triangles, preview normals and optional crunching
+can affect crispness. The existing Conway helper is best-effort preparation,
+not guaranteed recovery of original polygon faces.
+Inspect current code again before relying on particular controls or limits.
+
+CURRENT SEPARATE INTEREST: DRAWINGS TRANSFORMED BY CONWAY
+This is not the same deliverable as morphing between two drawings.
+The user most recently wanted to see their drawings transformed by Conway
+notation, with or without a frame:
+- Find bounded cells in intersecting vector linework, or
+- Expand ink strokes into joined polygon bands, then process those polygons.
+Open strokes alone do not necessarily bound faces. A frame is an optional
+boundary, not compulsory geometry; stroke outlines can supply their own bounds.
+Planar operators need explicit open-boundary rules.
+Retain this distinction when resuming the morph discussion.
+
+WHAT TO ASK GEMINI FOR NEXT, IF THE USER RETURNS TO THIS
+- A corrected correspondence design with exact source/destination endpoints.
+- Explicit faces and boundary handling, including topology-changing events.
+- Use of available Conway ancestry without assuming unrelated objects match.
+- Input validation, crossings/collapse policy and deterministic results.
+- A worker/renderer contract and performance limits for older devices.
+- Tests on unequal-count 2D graphs and 3D solids, not merely screenshots.
+- Clearly separate verified algorithms, heuristics and optional artistic effects.
+
+RESUMPTION RULE
+Discuss this saved direction with the user before building. Preserve all
+existing functionality. Do not treat saving this brief as approval to implement.

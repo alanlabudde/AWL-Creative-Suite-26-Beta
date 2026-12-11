@@ -1,0 +1,10 @@
+.zzfx-loop-tuning { margin: 12px 16px 24px; padding: 12px; border: 1px solid #d4d1c6; border-radius: 4px; color: #343b33; background: #f7f5ee; font-size: 12px; }
+.zzfx-loop-tuning summary { cursor: pointer; font-weight: 600; padding: 5px 0; }
+.zzfx-loop-tuning p, .zzfx-loop-tuning small { color: #666b60; font-size: 11px; }
+.zzfx-loop-tuning-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; margin: 16px 0; }
+.zzfx-loop-tuning-controls label span { display: flex; justify-content: space-between; gap: 8px; }
+.zzfx-loop-tuning-controls output { font-variant-numeric: tabular-nums; }
+.zzfx-loop-tuning-controls input { display: block; width: 100%; min-height: 32px; accent-color: #81915a; }
+.zzfx-loop-tuning-footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+.zzfx-loop-tuning-footer button { padding: 8px 10px; border: 1px solid #c6c7bc; border-radius: 3px; background: transparent; cursor: pointer; }
+@media (max-width: 540px) { .zzfx-loop-tuning-controls { grid-template-columns: 1fr; gap: 12px; } }

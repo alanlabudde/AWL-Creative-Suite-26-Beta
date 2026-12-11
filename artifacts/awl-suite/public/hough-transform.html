@@ -1,0 +1,552 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Hough Transform EXP</title>
+    <style>
+        :root {
+            --bg: #0a0a0f;
+            --panel: rgba(16, 18, 28, 0.92);
+            --border: rgba(255,255,255,0.09);
+            --accent: #7c6fff;
+            --text: #c8ccd8;
+            --muted: #5c6070;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+        body { background: var(--bg); color: var(--text); height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
+
+        /* ── HOME BUTTON ── */
+        .home-btn {
+            position: fixed;
+            top: 8px; left: 8px;
+            z-index: 100;
+            display: flex; align-items: center; gap: 4px;
+            background: #f97316;
+            color: #fff;
+            font-weight: 700;
+            font-size: 0.75rem;
+            padding: 6px 10px;
+            border-radius: 6px;
+            text-decoration: none;
+            box-shadow: 0 4px 14px rgba(249,115,22,0.4);
+            transition: background 0.15s;
+        }
+        .home-btn:hover { background: #fb923c; }
+        .home-btn .label { display: none; }
+        @media (min-width: 640px) { .home-btn .label { display: inline; } }
+
+        /* ── HEADER ── */
+        header {
+            padding: 10px 16px 10px 80px;
+            background: var(--panel);
+            border-bottom: 1px solid var(--border);
+            display: flex; justify-content: space-between; align-items: center;
+            z-index: 10; flex-shrink: 0;
+        }
+        h1 { font-size: 0.95rem; font-weight: 700; color: #fff; letter-spacing: 1px; }
+
+        .header-right { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+        .status-badge {
+            font-size: 0.7rem; padding: 3px 8px; border-radius: 4px;
+            background: #1a4731; color: #6ee7b7; font-weight: 600; white-space: nowrap;
+        }
+        .status-baking { background: #4a3500; color: #fbbf24; }
+        .status-baked  { background: #1e3a5f; color: #93c5fd; }
+
+        /* ── WORKSPACE ── */
+        .workspace {
+            flex: 1; display: flex; justify-content: center; align-items: center;
+            position: relative; overflow: hidden; background: #000; min-height: 0;
+        }
+        #canvas {
+            max-width: 100%; max-height: 100%;
+            object-fit: contain;
+            box-shadow: 0 8px 40px rgba(0,0,0,0.7);
+            display: block;
+        }
+        .empty-state {
+            position: absolute; inset: 0;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            gap: 8px; pointer-events: none;
+            color: var(--muted); font-size: 0.85rem; text-align: center;
+        }
+        .empty-state strong { font-size: 1.1rem; color: #3a3d50; letter-spacing: 2px; font-weight: 800; }
+
+        /* ── TOOLBAR ── */
+        .toolbar {
+            flex-shrink: 0;
+            background: var(--panel);
+            border-top: 1px solid var(--border);
+            padding: 10px 12px;
+            display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end;
+            backdrop-filter: blur(12px);
+        }
+
+        .ctrl { display: flex; flex-direction: column; gap: 3px; font-size: 0.72rem; min-width: 80px; }
+        .ctrl label { color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; white-space: nowrap; }
+
+        input[type="range"] {
+            accent-color: var(--accent);
+            width: 110px; cursor: pointer;
+            height: 20px;
+        }
+        select, button, label.file-btn {
+            background: #16192a;
+            border: 1px solid var(--border);
+            color: var(--text);
+            padding: 7px 11px;
+            border-radius: 6px;
+            font-size: 0.8rem;
+            cursor: pointer;
+            transition: all 0.15s;
+            white-space: nowrap;
+        }
+        select:hover, button:hover, label.file-btn:hover {
+            background: #1f2340; border-color: var(--accent);
+        }
+        button.primary {
+            background: #3730a3; color: #e0e7ff;
+            border-color: #6366f1; font-weight: 700;
+        }
+        button.primary:hover { background: #4338ca; }
+        button:disabled { opacity: 0.4; pointer-events: none; }
+
+        .divider { width: 1px; background: var(--border); align-self: stretch; margin: 0 2px; }
+    </style>
+</head>
+<body>
+
+<!-- HOME BUTTON -->
+<a href="/" class="home-btn" title="Back to AWL home">
+    <span class="label">AWL</span>
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
+        <polyline points="9 22 9 12 15 12 15 22"/>
+    </svg>
+</a>
+
+<header>
+    <h1>HOUGH TRANSFORM EXP</h1>
+    <div class="header-right">
+        <span id="tierBadge" class="status-badge">Draft (600px)</span>
+        <button class="primary" id="bakeBtn" disabled>Bake Full-Res</button>
+        <button id="exportBtn" disabled>Export JPEG</button>
+    </div>
+</header>
+
+<div class="workspace">
+    <canvas id="canvas" style="display:none;"></canvas>
+    <div id="emptyState" class="empty-state">
+        <strong>HOUGH TRANSFORM EXP</strong>
+        <span>Load any photo to begin —<br>camera roll, landscape, geometric, anything.</span>
+    </div>
+</div>
+
+<div class="toolbar">
+
+    <!-- Load -->
+    <div class="ctrl">
+        <label>Load Photo</label>
+        <label class="file-btn" for="fileInput">Choose…</label>
+        <input type="file" id="fileInput" accept="image/*" style="display:none;">
+    </div>
+
+    <div class="divider"></div>
+
+    <!-- View mode -->
+    <div class="ctrl">
+        <label>View</label>
+        <select id="viewMode">
+            <option value="accumulator">Accumulator</option>
+            <option value="edges">Edge Map</option>
+            <option value="original">Original</option>
+        </select>
+    </div>
+
+    <!-- Edge density -->
+    <div class="ctrl">
+        <label>Edge Density — <span id="valEdge">15</span>%</label>
+        <input type="range" id="edgeSlider" min="1" max="50" value="15">
+    </div>
+
+    <!-- Theta bins -->
+    <div class="ctrl">
+        <label>θ Bins</label>
+        <select id="thetaBins">
+            <option value="90">90 — Fast</option>
+            <option value="180" selected>180 — Balanced</option>
+            <option value="360">360 — Fine</option>
+        </select>
+    </div>
+
+    <div class="divider"></div>
+
+    <!-- Palette -->
+    <div class="ctrl">
+        <label>Palette</label>
+        <select id="paletteSelect">
+            <option value="inferno">Inferno</option>
+            <option value="viridis">Viridis</option>
+            <option value="cyberpunk">Cyberpunk</option>
+            <option value="mono">Mono</option>
+        </select>
+    </div>
+
+    <!-- Log scale -->
+    <div class="ctrl">
+        <label>Log Scale</label>
+        <select id="logScale">
+            <option value="1">On</option>
+            <option value="0">Off</option>
+        </select>
+    </div>
+
+</div>
+
+<script>
+// ─────────────────────────────────────────────────────────────────────────────
+// HOUGH TRANSFORM EXP
+// Single-file, vanilla JS + Canvas 2D.
+// Dual-tier: 600px draft (interactive) + full-res bake (on demand).
+//
+// MODULAR INPUT SEAM:
+//   resolveSourceImageData(w, h) is the ONLY function that knows about
+//   input sources. Currently: one uploaded photo (sourceImageA).
+//   Future second-field: add sourceImageB, blend mode, etc. inside this
+//   function only — nothing downstream (Sobel → Hough → render) changes.
+// ─────────────────────────────────────────────────────────────────────────────
+
+const canvas       = document.getElementById('canvas');
+const ctx          = canvas.getContext('2d');
+const fileInput    = document.getElementById('fileInput');
+const edgeSlider   = document.getElementById('edgeSlider');
+const valEdge      = document.getElementById('valEdge');
+const thetaBinsSel = document.getElementById('thetaBins');
+const paletteSel   = document.getElementById('paletteSelect');
+const logScaleSel  = document.getElementById('logScale');
+const viewModeSel  = document.getElementById('viewMode');
+const bakeBtn      = document.getElementById('bakeBtn');
+const exportBtn    = document.getElementById('exportBtn');
+const tierBadge    = document.getElementById('tierBadge');
+const emptyState   = document.getElementById('emptyState');
+
+// ── INPUT SOURCES ─────────────────────────────────────────────────────────────
+// sourceImageA: the primary uploaded photo.
+// (Future) sourceImageB: second field — generated pattern or second photo.
+let sourceImageA = null;
+let nativeW = 0, nativeH = 0;
+
+// ── INPUT RESOLUTION SEAM ────────────────────────────────────────────────────
+// Returns an ImageData at (targetW × targetH) composed from all active sources.
+// Replace or extend ONLY this function to add second-field blending.
+function resolveSourceImageData(targetW, targetH) {
+    if (!sourceImageA) return null;
+
+    const wc = document.createElement('canvas');
+    wc.width = targetW; wc.height = targetH;
+    const wCtx = wc.getContext('2d');
+
+    // ── SOURCE A (primary photo) ──
+    wCtx.drawImage(sourceImageA, 0, 0, targetW, targetH);
+
+    // ── SOURCE B SLOT (future second field) ──
+    // e.g. wCtx.globalCompositeOperation = blendMode;
+    //      wCtx.drawImage(sourceImageB, 0, 0, targetW, targetH);
+    //      wCtx.globalCompositeOperation = 'source-over';
+
+    return wCtx.getImageData(0, 0, targetW, targetH);
+}
+
+// ── FILE LOAD ─────────────────────────────────────────────────────────────────
+fileInput.addEventListener('change', e => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = ev => {
+        const img = new Image();
+        img.onload = () => {
+            sourceImageA = img;
+            nativeW = img.width;
+            nativeH = img.height;
+            bakeBtn.disabled = false;
+            exportBtn.disabled = false;
+            setTierDraft();
+            processPipeline(false);
+        };
+        img.src = ev.target.result;
+    };
+    reader.readAsDataURL(file);
+});
+
+// ── CONTROLS ──────────────────────────────────────────────────────────────────
+edgeSlider.addEventListener('input', () => {
+    valEdge.textContent = edgeSlider.value;
+    if (sourceImageA) processPipeline(false);
+});
+thetaBinsSel.addEventListener('change', () => { if (sourceImageA) processPipeline(false); });
+paletteSel.addEventListener('change',   () => { if (sourceImageA) processPipeline(false); });
+logScaleSel.addEventListener('change',  () => { if (sourceImageA) processPipeline(false); });
+viewModeSel.addEventListener('change',  () => { if (sourceImageA) processPipeline(false); });
+
+bakeBtn.addEventListener('click', () => {
+    if (!sourceImageA) return;
+    setTierBaking();
+    // Brief yield so badge repaints before the blocking compute.
+    setTimeout(() => {
+        processPipeline(true);
+        setTierBaked();
+    }, 60);
+});
+
+exportBtn.addEventListener('click', () => {
+    canvas.toBlob(blob => {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'hough-exp.jpg';
+        a.click();
+        URL.revokeObjectURL(url);
+    }, 'image/jpeg', 0.95);
+});
+
+// ── TIER BADGE HELPERS ────────────────────────────────────────────────────────
+function setTierDraft() {
+    tierBadge.textContent = 'Draft (600px)';
+    tierBadge.className = 'status-badge';
+}
+function setTierBaking() {
+    tierBadge.textContent = 'Baking…';
+    tierBadge.className = 'status-badge status-baking';
+    bakeBtn.disabled = true;
+}
+function setTierBaked() {
+    tierBadge.textContent = `Baked ${nativeW}×${nativeH}`;
+    tierBadge.className = 'status-badge status-baked';
+    bakeBtn.disabled = false;
+}
+
+// ── MAIN PIPELINE ─────────────────────────────────────────────────────────────
+function processPipeline(isHighRes) {
+    // Resolve dimensions
+    let tw = nativeW, th = nativeH;
+    if (!isHighRes) {
+        const maxDim = 600;
+        if (tw > maxDim || th > maxDim) {
+            const s = maxDim / Math.max(tw, th);
+            tw = Math.round(tw * s);
+            th = Math.round(th * s);
+        }
+    }
+
+    // Get composited source ImageData
+    const imgData = resolveSourceImageData(tw, th);
+    if (!imgData) return;
+
+    // Show canvas, hide empty state
+    canvas.style.display = 'block';
+    emptyState.style.display = 'none';
+    canvas.width = tw;
+    canvas.height = th;
+
+    const viewMode = viewModeSel.value;
+
+    // ── ORIGINAL VIEW ────────────────────────────────────────────────────────
+    if (viewMode === 'original') {
+        ctx.putImageData(imgData, 0, 0);
+        return;
+    }
+
+    // ── STEP 1: SOBEL GRADIENT MAGNITUDE ─────────────────────────────────────
+    // Correct full luma at all 9 kernel positions — no channel leakage.
+    const data = imgData.data;
+
+    function luma(x, y) {
+        const i = (y * tw + x) * 4;
+        return data[i] * 0.299 + data[i+1] * 0.587 + data[i+2] * 0.114;
+    }
+
+    const gradMags = new Float32Array(tw * th);
+
+    for (let y = 1; y < th - 1; y++) {
+        for (let x = 1; x < tw - 1; x++) {
+            const g00 = luma(x-1, y-1), g01 = luma(x, y-1), g02 = luma(x+1, y-1);
+            const g10 = luma(x-1, y  ),                      g12 = luma(x+1, y  );
+            const g20 = luma(x-1, y+1), g21 = luma(x, y+1), g22 = luma(x+1, y+1);
+
+            const gx = -g00 + g02 - 2*g10 + 2*g12 - g20 + g22;
+            const gy = -g00 - 2*g01 - g02  + g20  + 2*g21 + g22;
+
+            gradMags[y * tw + x] = Math.sqrt(gx*gx + gy*gy);
+        }
+    }
+
+    // ── STEP 2: PERCENTILE THRESHOLD ─────────────────────────────────────────
+    // τ derived from the image's own gradient histogram — no analytical formula.
+    // Works correctly for foggy landscapes (soft), sharp geometry (hard), anything.
+    const nonZero = [];
+    for (let i = 0; i < gradMags.length; i++) {
+        if (gradMags[i] > 0.5) nonZero.push(gradMags[i]);
+    }
+    nonZero.sort((a, b) => a - b);
+
+    const pct = 1.0 - (parseInt(edgeSlider.value) / 100.0);
+    const tauIdx = Math.min(Math.floor(nonZero.length * pct), nonZero.length - 1);
+    const tau = nonZero.length > 0 ? nonZero[tauIdx] : 10;
+
+    // Build edge pixel list + edge map ImageData
+    const edgeImgData = new ImageData(tw, th);
+    const edgePx = [];
+
+    for (let y = 1; y < th - 1; y++) {
+        for (let x = 1; x < tw - 1; x++) {
+            const i = y * tw + x;
+            if (gradMags[i] >= tau) {
+                edgePx.push(x, y); // interleaved pairs — avoids object alloc
+                const p = i * 4;
+                edgeImgData.data[p]   = 255;
+                edgeImgData.data[p+1] = 255;
+                edgeImgData.data[p+2] = 255;
+                edgeImgData.data[p+3] = 255;
+            } else {
+                edgeImgData.data[i*4+3] = 255; // opaque black
+            }
+        }
+    }
+
+    // ── EDGE MAP VIEW ─────────────────────────────────────────────────────────
+    if (viewMode === 'edges') {
+        ctx.putImageData(edgeImgData, 0, 0);
+        return;
+    }
+
+    // ── STEP 3: HOUGH ACCUMULATOR ─────────────────────────────────────────────
+    const thetaBins = parseInt(thetaBinsSel.value);
+    const diag      = Math.hypot(tw, th);
+    const rhoBins   = Math.ceil(diag * 2) + 1;
+
+    // Precompute trig tables
+    const cosT = new Float32Array(thetaBins);
+    const sinT = new Float32Array(thetaBins);
+    for (let t = 0; t < thetaBins; t++) {
+        const theta = (t * Math.PI) / thetaBins;
+        cosT[t] = Math.cos(theta);
+        sinT[t] = Math.sin(theta);
+    }
+
+    const acc = new Int32Array(thetaBins * rhoBins);
+    const nEdge = edgePx.length >> 1; // pair count
+
+    for (let e = 0; e < nEdge; e++) {
+        const px = edgePx[e*2];
+        const py = edgePx[e*2+1];
+        for (let t = 0; t < thetaBins; t++) {
+            const rho    = px * cosT[t] + py * sinT[t];
+            const rhoIdx = Math.round(rho + diag);
+            if (rhoIdx >= 0 && rhoIdx < rhoBins) {
+                acc[t * rhoBins + rhoIdx]++;
+            }
+        }
+    }
+
+    // ── STEP 4: NORMALISE ─────────────────────────────────────────────────────
+    // 99th-percentile clamp keeps strong singular peaks from crushing the rest.
+    const sorted = Int32Array.from(acc).sort();
+    const topVal = sorted[Math.floor(sorted.length * 0.99)] || 1;
+    const useLog = logScaleSel.value === '1';
+
+    // ── STEP 5: COLOUR MAP ────────────────────────────────────────────────────
+    const palette = paletteSel.value;
+    const outImg  = new ImageData(thetaBins, rhoBins);
+
+    for (let t = 0; t < thetaBins; t++) {
+        for (let r = 0; r < rhoBins; r++) {
+            let v = Math.min(acc[t * rhoBins + r] / topVal, 1.0);
+            if (useLog) v = Math.log1p(v * 9) / Math.log(10);
+            const [R, G, B] = colorMap(v, palette);
+            const idx = (r * thetaBins + t) * 4;
+            outImg.data[idx]   = R;
+            outImg.data[idx+1] = G;
+            outImg.data[idx+2] = B;
+            outImg.data[idx+3] = 255;
+        }
+    }
+
+    // Blit accumulator space → display canvas (scaled to match photo aspect)
+    const accC = document.createElement('canvas');
+    accC.width = thetaBins; accC.height = rhoBins;
+    accC.getContext('2d').putImageData(outImg, 0, 0);
+
+    ctx.imageSmoothingEnabled  = true;
+    ctx.imageSmoothingQuality  = 'high';
+    ctx.clearRect(0, 0, tw, th);
+    ctx.drawImage(accC, 0, 0, thetaBins, rhoBins, 0, 0, tw, th);
+}
+
+// ── COLOUR PALETTES ───────────────────────────────────────────────────────────
+// v ∈ [0, 1] → [R, G, B] each 0–255
+function colorMap(v, palette) {
+    switch (palette) {
+
+        case 'inferno': {
+            // Black → deep purple → orange → bright yellow
+            const stops = [
+                [0,   0,   0  ],
+                [60,  0,   80 ],
+                [160, 30,  0  ],
+                [255, 140, 0  ],
+                [255, 255, 100],
+            ];
+            return interpStops(v, stops);
+        }
+
+        case 'viridis': {
+            // Deep blue-purple → teal-green → bright yellow
+            const stops = [
+                [68,  1,   84 ],
+                [59,  82,  139],
+                [33,  144, 140],
+                [94,  201, 98 ],
+                [253, 231, 37 ],
+            ];
+            return interpStops(v, stops);
+        }
+
+        case 'cyberpunk': {
+            // Black → deep magenta → electric cyan → white
+            const stops = [
+                [0,   0,   0  ],
+                [120, 0,   140],
+                [0,   200, 255],
+                [180, 255, 255],
+                [255, 255, 255],
+            ];
+            return interpStops(v, stops);
+        }
+
+        case 'mono':
+        default: {
+            const c = Math.round(v * 255);
+            return [c, c, c];
+        }
+    }
+}
+
+// Linear interpolation across an array of [R,G,B] stops evenly spaced on [0,1]
+function interpStops(v, stops) {
+    const n = stops.length - 1;
+    const pos = Math.min(v * n, n - 1e-6);
+    const lo  = Math.floor(pos);
+    const t   = pos - lo;
+    const a   = stops[lo];
+    const b   = stops[lo + 1];
+    return [
+        Math.round(a[0] + (b[0]-a[0]) * t),
+        Math.round(a[1] + (b[1]-a[1]) * t),
+        Math.round(a[2] + (b[2]-a[2]) * t),
+    ];
+}
+</script>
+</body>
+</html>

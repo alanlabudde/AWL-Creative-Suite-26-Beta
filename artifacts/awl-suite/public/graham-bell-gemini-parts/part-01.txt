@@ -1,0 +1,1678 @@
+GRAHAM BELL — GEMINI SOURCE PART
+Part 1 of 12 — Flying World page + Giraffe Mode
+Snapshot date: 2026-11-30
+This part contains complete source files only; source files are not cut in the middle.
+Upload/attach this plain-text file to Gemini; it is not a ZIP archive.
+Files: 3
+
+=== FILE MANIFEST ===
+TEXT | 48552 bytes | SHA-256 7b4008029f36784068bd4685a161271e2a95f7d3a76e577ce65a4072b9c517fb | artifacts/awl-suite/src/pages/flying-world/index.tsx
+TEXT | 2385 bytes | SHA-256 c6c0099cb369260e0b9ff8c26c4964826cb7c9d8707e3e15144bdc0d2dc2ab83 | artifacts/awl-suite/src/shared/GiraffeBadge.tsx
+TEXT | 9180 bytes | SHA-256 13b73f0c14e47932f656f8228902552d765652117152ce28ad85b9d038f93af6 | artifacts/awl-suite/src/shared/giraffeMode.ts
+
+=== FULL FILE CONTENTS ===
+
+=== FILE: artifacts/awl-suite/src/pages/flying-world/index.tsx | 48552 bytes | SHA-256 7b4008029f36784068bd4685a161271e2a95f7d3a76e577ce65a4072b9c517fb ===
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useLocation } from "wouter";
+import { Box, Check, ImagePlus, Map, RotateCcw, Wind, X } from "lucide-react";
+import { saveCanvasAs } from "@/lib/saveWithWatermark";
+import FlyingWorldControls from "./FlyingWorldControls";
+import XraySettings, { defaultXrayAppearance, type XrayAppearance } from "./XraySettings";
+import {
+  FlyingWorldEngine,
+  type FlyingWorldCameraMode,
+  type FlyingWorldFloorMode,
+  type FlyingWorldFlightMode,
+  type FlyingWorldSkyMode,
+  type FlyingWorldTerrainSource,
+  type FlyingWorldTelemetry,
+} from "./FlyingWorldEngine";
+import {
+  deleteFlightImage,
+  loadFlightImage,
+  saveFlightImage,
+} from "./imageAssetStore";
+import "./flying-world.css";
+
+const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
+
+function imageName(blob: Blob | null): string {
+  if (!blob) return "";
+  return `${(blob.size / (1024 * 1024)).toFixed(1)} MB image`;
+}
+
+export default function FlyingWorld() {
+  const [, setLocation] = useLocation();
+  const canvasHostRef = useRef<HTMLDivElement>(null);
+  const engineRef = useRef<FlyingWorldEngine | null>(null);
+  const skyFileRef = useRef<HTMLInputElement>(null);
+  const floorFileRef = useRef<HTMLInputElement>(null);
+  const lastNonzeroFogAmount = useRef(50);
+  const captureStatusTimer = useRef<number | null>(null);
+  const [sceneKey, setSceneKey] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [captureStatus, setCaptureStatus] = useState("");
+  const [captureBusy, setCaptureBusy] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [flightMode, setFlightMode] = useState<FlyingWorldFlightMode>("easy");
+  const [thrust, setThrust] = useState(0);
+  const [rocketThrust, setRocketThrust] = useState(0);
+  const [rocketMode, setRocketMode] = useState(false);
+  const [nuclearMode, setNuclearMode] = useState(false);
+  const [motionGlareEnabled, setMotionGlareEnabled] = useState(true);
+  const [magnetEnabled, setMagnetEnabled] = useState(false);
+  const [magnetStrength, setMagnetStrength] = useState(35);
+  const [xrayEnabled, setXrayEnabled] = useState(false);
+  const [xrayAppearance, setXrayAppearance] = useState<XrayAppearance>(defaultXrayAppearance);
+  const [xrayBlurStrength, setXrayBlurStrength] = useState(50);
+  const [xrayFocusDistance, setXrayFocusDistance] = useState(24);
+  const [xrayFocusRange, setXrayFocusRange] = useState(24);
+  const [laserEnabled, setLaserEnabled] = useState(false);
+  const [fogAmount, setFogAmount] = useState(50);
+  const [sunAzimuth, setSunAzimuth] = useState(0);
+  const [sunElevation, setSunElevation] = useState(82);
+  const [sunIntensity, setSunIntensity] = useState(2.9);
+  const [sunColor, setSunColor] = useState("#fff1d7");
+  const [objectShadows, setObjectShadows] = useState(true);
+  const [collisionWiggleEnabled, setCollisionWiggleEnabled] = useState(true);
+  const [collisionWiggleStrength, setCollisionWiggleStrength] = useState(100);
+  const [tailWiggleStrength, setTailWiggleStrength] = useState(30);
+  const [collisionWiggleRecovery, setCollisionWiggleRecovery] = useState(0.65);
+  const [collisionWiggleGround, setCollisionWiggleGround] = useState(true);
+  const [collisionWiggleObjects, setCollisionWiggleObjects] = useState(true);
+  const [rideImpactRipple, setRideImpactRipple] = useState(true);
+  const [objectImpactRipples, setObjectImpactRipples] = useState(true);
+  const [windStrength, setWindStrength] = useState(0);
+  const [thermalStrength, setThermalStrength] = useState(0);
+  const buggyAirSettings = useRef({ wind: 28, thermal: 22 });
+  const [cameraMode, setCameraMode] = useState<FlyingWorldCameraMode>("chase");
+  const [skyMode, setSkyMode] = useState<FlyingWorldSkyMode>("panorama");
+  const [panoramaHeading, setPanoramaHeading] = useState(0);
+  const [panoramaHorizon, setPanoramaHorizon] = useState(0);
+  const [skyPhotoZoom, setSkyPhotoZoom] = useState(100);
+  const [skyPhotoX, setSkyPhotoX] = useState(0);
+  const [skyPhotoY, setSkyPhotoY] = useState(0);
+  const [paused, setPaused] = useState(false);
+  const [floorMode, setFloorMode] = useState<FlyingWorldFloorMode>("checker");
+  const [floorColor, setFloorColor] = useState("#788b88");
+  const [tileDensity, setTileDensity] = useState(50);
+  const [terrainDepth, setTerrainDepth] = useState(20);
+  const [terrainRoundness, setTerrainRoundness] = useState(70);
+  const [terrainSpacingPercent, setTerrainSpacingPercent] = useState(100);
+  const [terrainReflection, setTerrainReflection] = useState(35);
+  const [riverTintEnabled, setRiverTintEnabled] = useState(true);
+  const [riverTintColor, setRiverTintColor] = useState("#72c98b");
+  const [riverTintOpacity, setRiverTintOpacity] = useState(30);
+  const [terrainSource, setTerrainSource] = useState<FlyingWorldTerrainSource>("island-home");
+  const [terrainSourceLoading, setTerrainSourceLoading] = useState(false);
+  const [terrainSourceNotice, setTerrainSourceNotice] = useState("");
+  const [cgdLandmarkScale, setCgdLandmarkScale] = useState(20);
+  const [hasSkyImage, setHasSkyImage] = useState(false);
+  const [hasFloorImage, setHasFloorImage] = useState(false);
+  const [skyImageDescription, setSkyImageDescription] = useState("");
+  const [floorImageDescription, setFloorImageDescription] = useState("");
+  const [telemetry, setTelemetry] = useState<FlyingWorldTelemetry>({ altitude: 0, speed: 0, windSpeed: 0 });
+  const boostedMode = rocketMode || nuclearMode;
+  const activeThrust = boostedMode ? rocketThrust : thrust;
+  const terrainSourceRef = useRef<FlyingWorldTerrainSource>(terrainSource);
+  terrainSourceRef.current = terrainSource;
+
+  const reportTelemetry = useCallback((next: FlyingWorldTelemetry) => {
+    setTelemetry(next);
+  }, []);
+
+  useEffect(() => {
+    const host = canvasHostRef.current;
+    if (!host) return;
+    let cancelled = false;
+    let engine: FlyingWorldEngine | null = null;
+    setLoading(true);
+    setError("");
+
+    try {
+      engine = new FlyingWorldEngine(host, reportTelemetry);
+      engineRef.current = engine;
+    } catch (sceneError) {
+      const message = sceneError instanceof Error ? sceneError.message : "The 3D renderer could not start.";
+      setError(message);
+      setLoading(false);
+      return;
+    }
+
+    void (async () => {
+      try {
+        await engine?.initialize();
+        if (cancelled || !engine) return;
+        try {
+          await engine.setTerrainSource(terrainSourceRef.current);
+        } catch (terrainError) {
+          if (!cancelled) {
+            const message = terrainError instanceof Error
+              ? terrainError.message
+              : "The Island Home map could not be loaded.";
+            setTerrainSourceNotice(message);
+            setTerrainSource("procedural");
+          }
+        }
+        if (cancelled) return;
+        engine.setFlightSettings({
+          ...xrayAppearance,
+          flightMode,
+          thrust: activeThrust,
+          rocketMode,
+          nuclearMode,
+          rocketMotionBlurEnabled: motionGlareEnabled,
+          magnetEnabled,
+          magnetStrength,
+          xrayEnabled,
+          xrayBlurStrength,
+          xrayFocusDistance,
+          xrayFocusRange,
+          sunAzimuth,
+          sunElevation,
+          sunIntensity,
+          sunColor,
+          objectShadows,
+          collisionWiggleEnabled,
+          collisionWiggleStrength,
+          tailWiggleStrength,
+          collisionWiggleRecovery,
+          collisionWiggleGround,
+          collisionWiggleObjects,
+          rideImpactRipple,
+          objectImpactRipples,
+          windStrength,
+          thermalStrength,
+          cameraMode,
+          paused,
+        });
+        engine.setFloorColor(floorColor);
+        engine.setTileDensity(tileDensity);
+        engine.setTerrainRelief(terrainDepth, terrainRoundness, terrainSpacingPercent);
+        engine.setTerrainReflection(terrainReflection);
+        engine.setRiverTint(riverTintEnabled, riverTintColor, riverTintOpacity);
+        engine.setCgdLandmarkScale(cgdLandmarkScale);
+        engine.setFloorMode(floorMode);
+        engine.setSkyMode(skyMode);
+        engine.setPanoramaFrame(panoramaHeading, panoramaHorizon);
+        engine.setSkyPhotoFrame(skyPhotoZoom, skyPhotoX, skyPhotoY);
+        setLoading(false);
+
+        try {
+          const [savedSky, savedFloor] = await Promise.all([
+            loadFlightImage("sky"),
+            loadFlightImage("floor"),
+          ]);
+          if (cancelled) return;
+          if (savedSky) {
+            await engine.setSkyImage(savedSky);
+            setHasSkyImage(true);
+            setSkyImageDescription(imageName(savedSky));
+          }
+          if (savedFloor) {
+            await engine.setFloorImage(savedFloor);
+            setHasFloorImage(true);
+            setFloorMode("image");
+            setFloorImageDescription(imageName(savedFloor));
+          }
+        } catch {
+          if (!cancelled) setNotice("Saved photos could not be restored; you can import them again from this device.");
+        }
+      } catch (sceneError) {
+        if (cancelled) return;
+        const message = sceneError instanceof Error
+          ? sceneError.message
+          : "The 3D scene could not start.";
+        setError(message);
+        setLoading(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      engineRef.current = null;
+      engine?.dispose();
+    };
+  }, [sceneKey, reportTelemetry]);
+
+  useEffect(() => {
+    engineRef.current?.setFlightSettings(xrayAppearance);
+  }, [xrayAppearance]);
+
+  useEffect(() => {
+    engineRef.current?.setFlightSettings({
+      flightMode,
+      thrust: activeThrust,
+      rocketMode,
+      nuclearMode,
+      rocketMotionBlurEnabled: motionGlareEnabled,
+      magnetEnabled,
+      magnetStrength,
+      xrayEnabled,
+      xrayBlurStrength,
+      xrayFocusDistance,
+      xrayFocusRange,
+      laserEnabled,
+      fogAmount,
+      sunAzimuth,
+      sunElevation,
+      sunIntensity,
+      sunColor,
+      objectShadows,
+      collisionWiggleEnabled,
+      collisionWiggleStrength,
+      tailWiggleStrength,
+      collisionWiggleRecovery,
+      collisionWiggleGround,
+      collisionWiggleObjects,
+      rideImpactRipple,
+      objectImpactRipples,
+      windStrength,
+      thermalStrength,
+      cameraMode,
+      paused,
+    });
+  }, [
+    flightMode,
+    activeThrust,
+    rocketMode,
+    nuclearMode,
+    motionGlareEnabled,
+    magnetEnabled,
+    magnetStrength,
+    xrayEnabled,
+    xrayBlurStrength,
+    xrayFocusDistance,
+    xrayFocusRange,
+    laserEnabled,
+    fogAmount,
+    sunAzimuth,
+    sunElevation,
+    sunIntensity,
+    sunColor,
+    objectShadows,
+    collisionWiggleEnabled,
+    collisionWiggleStrength,
+    tailWiggleStrength,
+    collisionWiggleRecovery,
+    collisionWiggleGround,
+    collisionWiggleObjects,
+    rideImpactRipple,
+    objectImpactRipples,
+    windStrength,
+    thermalStrength,
+    cameraMode,
+    paused,
+  ]);
+
+  useEffect(() => {
+    const engine = engineRef.current;
+    engine?.setSkyMode(skyMode);
+    engine?.setPanoramaFrame(panoramaHeading, panoramaHorizon);
+    engine?.setSkyPhotoFrame(skyPhotoZoom, skyPhotoX, skyPhotoY);
+  }, [skyMode, panoramaHeading, panoramaHorizon, skyPhotoZoom, skyPhotoX, skyPhotoY]);
+
+  useEffect(() => {
+    engineRef.current?.setFloorMode(floorMode);
+  }, [floorMode]);
+
+  useEffect(() => {
+    engineRef.current?.setFloorColor(floorColor);
+  }, [floorColor]);
+
+  useEffect(() => {
+    engineRef.current?.setTileDensity(tileDensity);
+  }, [tileDensity]);
+
+  useEffect(() => {
+    engineRef.current?.setTerrainRelief(terrainDepth, terrainRoundness, terrainSpacingPercent);
+  }, [terrainDepth, terrainRoundness, terrainSpacingPercent]);
+
+  useEffect(() => {
+    engineRef.current?.setTerrainReflection(terrainReflection);
+  }, [terrainReflection]);
+
+  useEffect(() => {
+    engineRef.current?.setRiverTint(riverTintEnabled, riverTintColor, riverTintOpacity);
+  }, [riverTintEnabled, riverTintColor, riverTintOpacity]);
+
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    let active = true;
+    setTerrainSourceLoading(terrainSource === "island-home");
+    setTerrainSourceNotice("");
+    void engine.setTerrainSource(terrainSource)
+      .catch(terrainError => {
+        if (!active) return;
+        const message = terrainError instanceof Error
+          ? terrainError.message
+          : "The Island Home map could not be loaded.";
+        setTerrainSourceNotice(message);
+        setTerrainSource("procedural");
+      })
+      .finally(() => {
+        if (active) setTerrainSourceLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [terrainSource]);
+
+  useEffect(() => {
+    engineRef.current?.setCgdLandmarkScale(cgdLandmarkScale);
+  }, [cgdLandmarkScale]);
+
+  const importImage = useCallback(async (
+    slot: "sky" | "floor",
+    file: File | undefined,
+  ) => {
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      setNotice("Choose an image file.");
+      return;
+    }
+    if (file.size > MAX_UPLOAD_BYTES) {
+      setNotice("That image is larger than 25 MB. Choose a smaller image.");
+      return;
+    }
+    const engine = engineRef.current;
+    if (!engine) {
+      setNotice("The 3D world is still starting. Try the import again in a moment.");
+      return;
+    }
+    setNotice("Loading image…");
+    try {
+      if (slot === "sky") {
+        await engine.setSkyImage(file);
+        setHasSkyImage(true);
+        setSkyImageDescription(imageName(file));
+      } else {
+        await engine.setFloorImage(file);
+        setHasFloorImage(true);
+        setFloorMode("image");
+        setFloorImageDescription(imageName(file));
+      }
+      try {
+        await saveFlightImage(slot, file);
+        setNotice(slot === "sky" ? "Sky image saved on this device." : "Floor image saved on this device.");
+      } catch {
+        setNotice("Image loaded for this visit, but this browser could not save it for next time.");
+      }
+    } catch (imageError) {
+      const message = imageError instanceof Error ? imageError.message : "Could not load that image.";
+      setNotice(message);
+    }
+  }, []);
+
+  const clearImage = useCallback(async (slot: "sky" | "floor") => {
+    const engine = engineRef.current;
+    if (slot === "sky") {
+      engine?.clearSkyImage();
+      setHasSkyImage(false);
+      setSkyImageDescription("");
+    } else {
+      engine?.clearFloorImage();
+      setHasFloorImage(false);
+      setFloorImageDescription("");
+      setFloorMode("checker");
+    }
+    try {
+      await deleteFlightImage(slot);
+      setNotice(slot === "sky" ? "Returned to the built-in cloud panorama." : "Returned to the checkerboard floor.");
+    } catch {
+      setNotice("The image was cleared for this visit, but this browser could not update saved storage.");
+    }
+  }, []);
+
+  const handleKeyboardPress = useCallback((key: string) => {
+    if (key === "{space}" || key === " ") {
+      setPaused(value => !value);
+      return;
+    }
+    if (key.toLowerCase() === "r") {
+      engineRef.current?.resetScene();
+      setPaused(false);
+      return;
+    }
+    if (key.toLowerCase() === "c") {
+      setCameraMode(value => value === "chase" ? "ride" : "chase");
+      return;
+    }
+    engineRef.current?.handleKeyboardPulse(key);
+  }, []);
+
+  const handleFlightModeChange = useCallback((mode: FlyingWorldFlightMode) => {
+    if (mode === "easy") {
+      if (flightMode !== "easy") {
+        buggyAirSettings.current = { wind: windStrength, thermal: thermalStrength };
+      }
+      setWindStrength(0);
+      setThermalStrength(0);
+    } else {
+      setWindStrength(buggyAirSettings.current.wind);
+      setThermalStrength(buggyAirSettings.current.thermal);
+    }
+    setFlightMode(mode);
+  }, [flightMode, thermalStrength, windStrength]);
+
+  const handleWindChange = useCallback((value: number) => {
+    if (flightMode === "buggy") buggyAirSettings.current.wind = value;
+    setWindStrength(value);
+  }, [flightMode]);
+
+  const handleThermalChange = useCallback((value: number) => {
+    if (flightMode === "buggy") buggyAirSettings.current.thermal = value;
+    setThermalStrength(value);
+  }, [flightMode]);
+
+  const handleNumpadKeyPress = useCallback((key: string) => {
+    engineRef.current?.setNumpadKey(key, true);
+  }, []);
+
+  const handleNumpadKeyRelease = useCallback((key: string) => {
+    engineRef.current?.setNumpadKey(key, false);
+  }, []);
+
+  const handleFogToggle = useCallback(() => {
+    setFogAmount(current => {
+      if (current > 0) {
+        lastNonzeroFogAmount.current = current;
+        return 0;
+      }
+      return lastNonzeroFogAmount.current > 0 ? lastNonzeroFogAmount.current : 50;
+    });
+  }, []);
+
+  const handleScreenThrottleChange = useCallback((value: number) => {
+    const bounded = Math.max(0, Math.min(100, value));
+    setThrust(bounded);
+    setRocketThrust(bounded);
+    setRocketMode(bounded >= 55);
+    setNuclearMode(bounded >= 82);
+  }, []);
+
+  const showCaptureStatus = useCallback((message: string) => {
+    if (captureStatusTimer.current !== null) window.clearTimeout(captureStatusTimer.current);
+    setCaptureStatus(message);
+    captureStatusTimer.current = window.setTimeout(() => {
+      setCaptureStatus("");
+      captureStatusTimer.current = null;
+    }, 4500);
+  }, []);
+
+  const handleCaptureView = useCallback(async () => {
+    const engine = engineRef.current;
+    if (!engine) {
+      showCaptureStatus("The scene is still starting. Try again in a moment.");
+      return;
+    }
+    if (captureStatusTimer.current !== null) {
+      window.clearTimeout(captureStatusTimer.current);
+      captureStatusTimer.current = null;
+    }
+    setCaptureBusy(true);
+    setCaptureStatus("Capturing the current view…");
+    try {
+      const canvas = await engine.captureDisplayedFrame();
+      const result = await saveCanvasAs(
+        canvas,
+        "Flying World",
+        "flying-world.jpg",
+        "image/jpeg",
+        0.95,
+        { iosShareOnly: true },
+      );
+      if (result.outcome === "shared") showCaptureStatus("Screenshot sent to the iPad share sheet.");
+      else if (result.outcome === "downloaded") showCaptureStatus("Screenshot downloaded.");
+      else if (result.outcome === "cancelled") showCaptureStatus("Screenshot sharing canceled.");
+      else if (result.outcome === "share-unavailable") {
+        showCaptureStatus("This browser cannot share the screenshot. Try Safari on iPad.");
+      } else {
+        showCaptureStatus("The screenshot could not be saved. Please try again.");
+      }
+    } catch (captureError) {
+      const message = captureError instanceof Error ? captureError.message : "The screenshot could not be captured.";
+      showCaptureStatus(message);
+    } finally {
+      setCaptureBusy(false);
+    }
+  }, [showCaptureStatus]);
+
+  useEffect(() => {
+    if (fogAmount > 0) lastNonzeroFogAmount.current = fogAmount;
+  }, [fogAmount]);
+
+  useEffect(() => () => {
+    if (captureStatusTimer.current !== null) window.clearTimeout(captureStatusTimer.current);
+  }, []);
+
+  const handleStickChange = useCallback((rudder: number, elevator: number) => {
+    engineRef.current?.setFlightSettings({ rudder, elevator });
+  }, []);
+
+  const handleFloorMode = (mode: FlyingWorldFloorMode) => {
+    if (mode === "image" && !hasFloorImage) {
+      floorFileRef.current?.click();
+      return;
+    }
+    setFloorMode(mode);
+  };
+
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setDrawerOpen(false);
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [drawerOpen]);
+
+  const environmentDrawer = (
+    <div className="fw-world-drawer-inner">
+      <header className="fw-world-drawer-heading">
+        <div className="fw-world-heading-mark"><Map size={17} /></div>
+        <div>
+          <div className="fw-world-kicker">SCENE SURFACES</div>
+          <h2 id="fw-world-settings-title">World settings</h2>
+        </div>
+      </header>
+
+      <div className="fw-world-drawer-content">
+        <XraySettings
+          enabled={xrayEnabled}
+          onEnabledChange={setXrayEnabled}
+          value={xrayAppearance}
+          onChange={setXrayAppearance}
+          focusDistance={xrayFocusDistance}
+          focusRange={xrayFocusRange}
+          blurStrength={xrayBlurStrength}
+          onFocusDistanceChange={setXrayFocusDistance}
+          onFocusRangeChange={setXrayFocusRange}
+          onBlurStrengthChange={setXrayBlurStrength}
+        />
+        <section className="fw-world-setting-card" aria-labelledby="fw-fog-title">
+          <div className="fw-world-card-heading">
+            <div>
+              <span className="fw-world-step">ATMOSPHERE</span>
+              <h3 id="fw-fog-title">Fog</h3>
+            </div>
+          </div>
+          <label className="fw-world-density-row">
+            <span>Fog density</span>
+            <input
+              type="range"
+              min="0"
+              max="100"
+              step="1"
+              value={fogAmount}
+              onChange={event => setFogAmount(Number(event.currentTarget.value))}
+              aria-label="Atmospheric fog density"
+            />
+            <output>{fogAmount === 0 ? "Off" : `${fogAmount}%`}</output>
+          </label>
+          <p>Fog softens terrain, solids, and the laser. It is a scene effect, so future terrain meshes can use it too; the sky image stays unchanged.</p>
+        </section>
+        <section className="fw-world-setting-card" aria-labelledby="fw-sky-title">
+          <div className="fw-world-card-heading">
+            <div>
+              <span className="fw-world-step">01</span>
+              <h3 id="fw-sky-title">Sky image</h3>
+            </div>
+            <span className="fw-world-kind">{skyMode === "panorama" ? "360° WRAP" : "PHOTO"}</span>
+          </div>
+          <div className="fw-floor-modes fw-sky-modes" role="group" aria-label="Sky image display">
+            {([
+              ["panorama", "360 panorama"],
+              ["photo", "Cloud photo"],
+            ] as const).map(([mode, label]) => (
+              <button
+                className={`fw-floor-mode${skyMode === mode ? " is-selected" : ""}`}
+                type="button"
+                key={mode}
+                aria-pressed={skyMode === mode}
+                onClick={() => setSkyMode(mode)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <p>
+            {skyMode === "panorama"
+              ? "Wraps all around the world. A true 360° equirectangular panorama is usually twice as wide as it is tall."
+              : "A single cloud photo fills the view behind the scene. It stays as a backdrop rather than wrapping around you."}
+          </p>
+          <div className="fw-world-file-row">
+            <button className="fw-world-file-button" type="button" onClick={() => skyFileRef.current?.click()}>
+              <ImagePlus size={15} /> {hasSkyImage ? "Replace sky image" : skyMode === "panorama" ? "Import panorama" : "Import cloud photo"}
+            </button>
+            {hasSkyImage && (
+              <button className="fw-world-clear-button" type="button" onClick={() => void clearImage("sky")}>
+                <RotateCcw size={13} /> Reset
+              </button>
+            )}
+          </div>
+          {hasSkyImage ? (
+            <div className="fw-world-image-status"><Check size={13} /> Imported image · {skyImageDescription}</div>
+          ) : (
+            <div className="fw-world-image-status is-default">Using the built-in cloud panorama</div>
+          )}
+          {skyMode === "panorama" ? (
+            <div className="fw-sky-adjustments">
+              <label className="fw-world-density-row">
+                <span>Rotate panorama</span>
+                <input
+                  type="range"
+                  min="-180"
+                  max="180"
+                  step="1"
+                  value={panoramaHeading}
+                  onChange={event => setPanoramaHeading(Number(event.currentTarget.value))}
+                  aria-label="Rotate panorama"
+                />
+                <output>{panoramaHeading}°</output>
+              </label>
+              <label className="fw-world-density-row">
+                <span>Horizon tilt</span>
+                <input
+                  type="range"
+                  min="-45"
+                  max="45"
+                  step="1"
+                  value={panoramaHorizon}
+                  onChange={event => setPanoramaHorizon(Number(event.currentTarget.value))}
+                  aria-label="Panorama horizon tilt"
+                />
+                <output>{panoramaHorizon}°</output>
+              </label>
+            </div>
+          ) : (
+            <div className="fw-sky-adjustments">
+              <label className="fw-world-density-row">
+                <span>Photo zoom</span>
+                <input
+                  type="range"
+                  min="100"
+                  max="300"
+                  step="1"
+                  value={skyPhotoZoom}
+                  onChange={event => setSkyPhotoZoom(Number(event.currentTarget.value))}
+                  aria-label="Cloud photo zoom"
+                />
+                <output>{skyPhotoZoom}%</output>
+              </label>
+              <label className="fw-world-density-row">
+                <span>Horizontal position</span>
+                <input
+                  type="range"
+                  min="-100"
+                  max="100"
+                  step="1"
+                  value={skyPhotoX}
+                  onChange={event => setSkyPhotoX(Number(event.currentTarget.value))}
+                  aria-label="Cloud photo horizontal position"
+                />
+                <output>{skyPhotoX}</output>
+              </label>
+              <label className="fw-world-density-row">
+                <span>Vertical position</span>
+                <input
+                  type="range"
+                  min="-100"
+                  max="100"
+                  step="1"
+                  value={skyPhotoY}
+                  onChange={event => setSkyPhotoY(Number(event.currentTarget.value))}
+                  aria-label="Cloud photo vertical position"
+                />
+                <output>{skyPhotoY}</output>
+              </label>
+            </div>
+          )}
+        </section>
+
+        <section className="fw-world-setting-card" aria-labelledby="fw-ground-title">
+          <div className="fw-world-card-heading">
+            <div>
+              <span className="fw-world-step">02</span>
+              <h3 id="fw-ground-title">Ground surface</h3>
+            </div>
+          </div>
+          <div className="fw-world-source-label">Terrain source</div>
+          <div className="fw-floor-modes fw-terrain-source-modes" role="group" aria-label="Terrain source">
+            {([
+              ["procedural", "Perlin hills"],
+              ["island-home", "Island Home map"],
+            ] as const).map(([source, label]) => (
+              <button
+                className={`fw-floor-mode${terrainSource === source ? " is-selected" : ""}`}
+                type="button"
+                key={source}
+                aria-pressed={terrainSource === source}
+                disabled={loading}
+                onClick={() => setTerrainSource(source)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {terrainSourceLoading && (
+            <div className="fw-world-floor-note" role="status">Loading the Island Home terrain tile…</div>
+          )}
+          {terrainSourceNotice && (
+            <div className="fw-world-floor-note" role="alert">{terrainSourceNotice}</div>
+          )}
+          {terrainSource === "island-home" && (
+            <>
+              <label className="fw-xray-check">
+                <input
+                  type="checkbox"
+                  checked={riverTintEnabled}
+                  onChange={event => setRiverTintEnabled(event.currentTarget.checked)}
+                  aria-label="Enable river color cast"
+                />
+                <span>River color cast · 30% opacity</span>
+              </label>
+              <label className="fw-world-color-row">
+                <span>River tint</span>
+                <input
+                  type="color"
+                  value={riverTintColor}
+                  disabled={!riverTintEnabled}
+                  onChange={event => setRiverTintColor(event.currentTarget.value)}
+                  aria-label="River tint color"
+                />
+                <output>{riverTintColor.toUpperCase()}</output>
+              </label>
+              <label className="fw-world-density-row">
+                <span>Tint opacity</span>
+                <input
+                  type="range"
+                  min="0"
+                  max="100"
+                  step="1"
+                  value={riverTintOpacity}
+                  disabled={!riverTintEnabled}
+                  onChange={event => setRiverTintOpacity(Number(event.currentTarget.value))}
+                  aria-label="River tint opacity"
+                />
+                <output>{riverTintOpacity}%</output>
+              </label>
+            </>
+          )}
+          <div className="fw-floor-modes" role="group" aria-label="Ground appearance">
+            {([
+              ["checker", "Checker"],
+              ["image", "Tile image"],
+              ["solid", "Solid color"],
+            ] as const).map(([mode, label]) => (
+              <button
+                className={`fw-floor-mode${floorMode === mode ? " is-selected" : ""}`}
+                type="button"
+                key={mode}
+                aria-pressed={floorMode === mode}
+                onClick={() => handleFloorMode(mode)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {floorMode === "image" && (
+            <div className="fw-world-image-picker">
+              <button className="fw-world-file-button" type="button" onClick={() => floorFileRef.current?.click()}>
+                <ImagePlus size={15} /> {hasFloorImage ? "Replace floor tile" : "Import floor tile"}
+              </button>
+              {hasFloorImage && (
+                <div className="fw-world-image-status"><Check size={13} /> {floorImageDescription}</div>
+              )}
+            </div>
+          )}
+          {floorMode === "solid" && (
+            <label className="fw-world-color-row">
+              <span>Surface color</span>
+              <input
+                type="color"
+                value={floorColor}
+                onChange={event => setFloorColor(event.currentTarget.value)}
+                aria-label="Ground surface color"
+              />
+              <output>{floorColor.toUpperCase()}</output>
+            </label>
+          )}
+          <label className="fw-world-density-row">
+            <span>Perlin depth</span>
+            <input
+              type="range"
+              min="0"
+              max="300"
+              step="1"
+              value={terrainDepth}
+              disabled={terrainSource !== "procedural"}
+              onChange={event => setTerrainDepth(Number(event.currentTarget.value))}
+              aria-label="Perlin terrain depth"
+            />
+            <output>{terrainDepth} m</output>
+          </label>
+          <label className="fw-world-density-row">
+            <span>Mound roundness</span>
+            <input
+              type="range"
+              min="0"
+              max="100"
+              step="1"
+              value={terrainRoundness}
+              disabled={terrainSource !== "procedural"}
+              onChange={event => setTerrainRoundness(Number(event.currentTarget.value))}
+              aria-label="Perlin mound roundness"
+            />
+            <output>{terrainRoundness}%</output>
+          </label>
+          <label className="fw-world-density-row">
+            <span>Hill spacing</span>
+            <input
+              type="range"
+              min="25"
+              max="200"
+              step="1"
+              value={terrainSpacingPercent}
+              disabled={terrainSource !== "procedural"}
+              onChange={event => setTerrainSpacingPercent(Number(event.currentTarget.value))}
+              aria-label="Perlin hill spacing"
+            />
+            <output>{terrainSpacingPercent}%</output>
+          </label>
+          <label className="fw-world-density-row">
+            <span>Land sky reflection</span>
+            <input
+              type="range"
+              min="0"
+              max="100"
+              step="1"
+              value={terrainReflection}
+              onChange={event => setTerrainReflection(Number(event.currentTarget.value))}
+              aria-label="Land sky reflection"
+            />
+            <output>{terrainReflection}%</output>
+          </label>
+          {(floorMode === "image" || floorMode === "checker") && (
+            <label className="fw-world-density-row">
+              <span>Tile repeats</span>
+              <input
+                type="range"
+                min="1"
+                max="240"
+                step="1"
+                value={tileDensity}
+                onChange={event => setTileDensity(Number(event.currentTarget.value))}
+                aria-label="Ground tile repeats"
+              />
+              <output>{tileDensity}</output>
+            </label>
+          )}
+          {terrainSource === "island-home" ? (
+            <div className="fw-world-floor-note">
+              12 × 12 km Island Home test tile; the elevation grid is resampled to about 47 m for a light preview. The blue Fort Loudoun Lake outline and surface come from USGS hydrography. Terrain and water collide; underwater depth and bridges are not included yet.
+            </div>
+          ) : (
+            <div className="fw-world-floor-note">Smooth Perlin hills use this same surface texture and collision mesh. Set depth to 0 for a flat floor. The high-resolution terrain patch covers the visible view; the large plain beyond is the horizon backdrop.</div>
+          )}
+        </section>
+
+        <section className="fw-world-setting-card" aria-labelledby="fw-cgd-title">
+          <div className="fw-world-card-heading">
+            <div>
+              <span className="fw-world-step">03</span>
+              <h3 id="fw-cgd-title">CgD landmark</h3>
+            </div>
+            <Box size={16} aria-hidden="true" />
+          </div>
+          <p>
+            The CgD is a fixed altitude landmark, not a movable body. Rapier uses a quick enclosing sphere at a distance, then switches to the solid’s convex hull within 36 m; its size slider updates both.
+          </p>
+          <label className="fw-world-density-row">
+            <span>Landmark size</span>
+            <input
+              type="range"
+              min="10"
+              max="80"
+              step="1"
+              value={cgdLandmarkScale}
+              onChange={event => setCgdLandmarkScale(Number(event.currentTarget.value))}
+              aria-label="CgD landmark size"
+            />
+            <output>{cgdLandmarkScale * 100}%</output>
+          </label>
+        </section>
+
+        <section className="fw-world-setting-card" aria-labelledby="fw-sun-title">
+          <div className="fw-world-card-heading">
+            <div>
+              <span className="fw-world-step">04</span>
+              <h3 id="fw-sun-title">Sunlight & shadows</h3>
+            </div>
+          </div>
+          <p>
+            The directional sun casts shadows from the ship and solids onto the ground and Perlin hills. Lower the sun height to make longer shadows, then change sun direction to move them around.
+          </p>
+          <label className="fw-world-color-row">
+            <span>Sun color</span>
+            <input
+              type="color"
+              value={sunColor}
+              onChange={event => setSunColor(event.currentTarget.value)}
+              aria-label="Sunlight color"
+            />
+            <output>{sunColor.toUpperCase()}</output>
+          </label>
+          <label className="fw-world-density-row">
+            <span>Light strength</span>
+            <input
+              type="range"
+              min="0"
+              max="5"
+              step="0.1"
+              value={sunIntensity}
+              onChange={event => setSunIntensity(Number(event.currentTarget.value))}
+              aria-label="Sunlight strength"
+            />
+            <output>{sunIntensity.toFixed(1)}</output>
+          </label>
+          <label className="fw-world-density-row">
+            <span>Sun height</span>
+            <input
+              type="range"
+              min="10"
+              max="90"
+              step="1"
+              value={sunElevation}
+              onChange={event => setSunElevation(Number(event.currentTarget.value))}
+              aria-label="Sun elevation"
+            />
+            <output>{sunElevation}°</output>
+          </label>
+          <label className="fw-world-density-row">
+            <span>Sun direction</span>
+            <input
+              type="range"
+              min="-180"
+              max="180"
+              step="1"
+              value={sunAzimuth}
+              onChange={event => setSunAzimuth(Number(event.currentTarget.value))}
+              aria-label="Sun azimuth"
+            />
+            <output>{sunAzimuth}°</output>
+          </label>
+          <label className={`fw-shadow-toggle${objectShadows ? " is-on" : ""}`}>
+            <input
+              type="checkbox"
+              checked={objectShadows}
+              onChange={event => setObjectShadows(event.currentTarget.checked)}
+              aria-label="Sun-cast shadows"
+            />
+            <span className="fw-shadow-switch" aria-hidden="true"><i /></span>
+            <span className="fw-shadow-toggle-label">Sun-cast shadows</span>
+            <output>{objectShadows ? "ON" : "OFF"}</output>
+          </label>
+        </section>
+
+        <section className="fw-world-setting-card" aria-labelledby="fw-impact-title">
+          <div className="fw-world-card-heading">
+            <div>
+              <span className="fw-world-step">05</span>
+              <h3 id="fw-impact-title">Collision feedback</h3>
+            </div>
+          </div>
+          <p>
+            Impacts can wobble the ship, ripple the Ride view, and send a wave across struck solids. Tail flutter has its own strength: left/right steering flexes the vertical fins, and climb/dive flexes the horizontal fins. Visual effects never change Rapier collision shapes.
+          </p>
+          <div className="fw-floor-modes" role="group" aria-label="Collision wiggle">
+            <button
+              className={`fw-floor-mode${collisionWiggleEnabled ? " is-selected" : ""}`}
+              type="button"
+              aria-pressed={collisionWiggleEnabled}
+              onClick={() => setCollisionWiggleEnabled(value => !value)}
+            >
+              Ship and tail wiggle {collisionWiggleEnabled ? "on" : "off"}
+            </button>
+          </div>
+          <label className="fw-world-density-row">
+            <span>Impact wiggle</span>
+            <input
+              type="range"
+              min="0"
+              max="300"
+              step="1"
+              value={collisionWiggleStrength}
+              onChange={event => setCollisionWiggleStrength(Number(event.currentTarget.value))}
+              aria-label="Collision wiggle strength"
+              disabled={!collisionWiggleEnabled}
+            />
+            <output>{collisionWiggleStrength}%{collisionWiggleStrength === 300 ? " MAX" : ""}</output>
+          </label>
+          <label className="fw-world-density-row">
+            <span>Tail wiggle</span>
+            <input
+              type="range"
+              min="0"
+              max="300"
+              step="1"
+              value={tailWiggleStrength}
+              onChange={event => setTailWiggleStrength(Number(event.currentTarget.value))}
+              aria-label="Tail wiggle strength"
+              disabled={!collisionWiggleEnabled}
+            />
+            <output>{tailWiggleStrength}%</output>
+          </label>
+          <label className="fw-world-density-row">
+            <span>Settle time</span>
+            <input
+              type="range"
+              min="0.2"
+              max="2.5"
+              step="0.05"
+              value={collisionWiggleRecovery}
+              onChange={event => setCollisionWiggleRecovery(Number(event.currentTarget.value))}
+              aria-label="Collision wiggle recovery time"
+              disabled={!collisionWiggleEnabled}
+            />
+            <output>{collisionWiggleRecovery.toFixed(2)}s</output>
+          </label>
+          <div className="fw-impact-sources" aria-label="Wiggle collision sources">
+            <label>
+              <input
+                type="checkbox"
+                checked={collisionWiggleGround}
+                onChange={event => setCollisionWiggleGround(event.currentTarget.checked)}
+                disabled={!collisionWiggleEnabled}
+              />
+              <span>Ground / rolling terrain</span>
+            </label>
+            <label>
+              <input
+                type="checkbox"
+                checked={collisionWiggleObjects}
+                onChange={event => setCollisionWiggleObjects(event.currentTarget.checked)}
+                disabled={!collisionWiggleEnabled}
+              />
+              <span>Solids / CgD landmark</span>
+            </label>
+          </div>
+          <div className="fw-impact-sources" aria-label="Impact ripple options">
+            <label>
+              <input
+                type="checkbox"
+                checked={rideImpactRipple}
+                onChange={event => setRideImpactRipple(event.currentTarget.checked)}
+              />
+              <span>Ride-view screen ripple</span>
+            </label>
+            <label>
+              <input
+                type="checkbox"
+                checked={objectImpactRipples}
+                onChange={event => setObjectImpactRipples(event.currentTarget.checked)}
+              />
+              <span>Ripple all struck objects</span>
+            </label>
+          </div>
+        </section>
+
+        <section className="fw-world-setting-card fw-world-flight-readout" aria-label="Flight readout">
+          <div className="fw-world-card-heading">
+            <div>
+              <span className="fw-world-step">06</span>
+              <h3>Flight readout</h3>
+            </div>
+            <span className="fw-world-kind">{paused ? "PAUSED" : "LIVE"}</span>
+          </div>
+          <div className="fw-readout-grid">
+            <div><span>ALTITUDE</span><strong>{telemetry.altitude.toFixed(1)} m</strong></div>
+            <div><span>AIRSPEED</span><strong>{telemetry.speed.toFixed(1)} m/s</strong></div>
+            <div><span>WIND</span><strong>{telemetry.windSpeed.toFixed(1)} m/s</strong></div>
+          </div>
+        </section>
+        {notice && <p className="fw-world-notice" role="status">{notice}</p>}
+      </div>
+    </div>
+  );
+
+  return (
+    <main className="flying-world-page" aria-label="Flying World">
+      <div className="flying-world-canvas-host" ref={canvasHostRef} />
+      {loading && !error && (
+        <div className="fw-scene-loading" role="status">
+          <span className="fw-loading-mark"><Wind size={19} /></span>
+          <span>Starting the wind field…</span>
+        </div>
+      )}
+      {error && (
+        <div className="fw-scene-error" role="alert">
+          <strong>Flying World could not start</strong>
+          <p>{error}</p>
+          <p className="fw-scene-error-hint">This scene needs WebGL and WebAssembly support in the browser.</p>
+          <div>
+            <button type="button" onClick={() => setSceneKey(value => value + 1)}>Try again</button>
+            <button type="button" onClick={() => setLocation("/dini-surface-editor")}>Return to Graham Bell</button>
+          </div>
+        </div>
+      )}
+
+      <div className="fw-right-drawer">
+        {drawerOpen && (
+          <div className="fw-settings-overlay" onClick={() => setDrawerOpen(false)}>
+            <aside
+              className="fw-world-drawer"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="fw-world-settings-title"
+              onClick={event => event.stopPropagation()}
+            >
+              {environmentDrawer}
+              <footer className="fw-settings-footer">
+                <button type="button" onClick={() => setDrawerOpen(false)}>
+                  <X size={15} /> Close settings
+                </button>
+              </footer>
+            </aside>
+          </div>
+        )}
+        {!drawerOpen && (
+          <button
+            type="button"
+            className="fw-drawer-tab"
+            aria-label="Open World settings"
+            aria-expanded={false}
+            title="Open world settings"
+            onClick={() => setDrawerOpen(true)}
+          >
+            <Map size={16} />
+            <span>SETTINGS</span>
+          </button>
+        )}
+      </div>
+
+      <input
+        ref={skyFileRef}
+        className="fw-hidden-file-input"
+        type="file"
+        accept="image/*"
+        aria-label={skyMode === "panorama" ? "Import a 360-degree sky panorama" : "Import a cloud photo backdrop"}
+        onChange={event => {
+          const file = event.currentTarget.files?.[0];
+          void importImage("sky", file);
+          event.currentTarget.value = "";
+        }}
+      />
+      <input
+        ref={floorFileRef}
+        className="fw-hidden-file-input"
+        type="file"
+        accept="image/*"
+        aria-label="Import a ground tile image"
+        onChange={event => {
+          const file = event.currentTarget.files?.[0];
+          void importImage("floor", file);
+          event.currentTarget.value = "";
+        }}
+      />
+
+      <FlyingWorldControls
+        flightMode={flightMode}
+        thrust={activeThrust}
+        rocketMode={rocketMode}
+        nuclearMode={nuclearMode}
+        motionGlareEnabled={motionGlareEnabled}
+        magnetEnabled={magnetEnabled}
+        magnetStrength={magnetStrength}
+        xrayEnabled={xrayEnabled}
+        xrayBlurStrength={xrayBlurStrength}
+        xrayFocusDistance={xrayFocusDistance}
+        xrayFocusRange={xrayFocusRange}
+        laserEnabled={laserEnabled}
+        windStrength={windStrength}
+        thermalStrength={thermalStrength}
+        cameraMode={cameraMode}
+        isPaused={paused}
+        fogEnabled={fogAmount > 0}
+        screenshotBusy={captureBusy}
+        telemetry={telemetry}
+        onThrustChange={boostedMode ? setRocketThrust : setThrust}
+        onRocketModeChange={setRocketMode}
+        onNuclearModeChange={setNuclearMode}
+        onMotionGlareEnabledChange={setMotionGlareEnabled}
+        onMagnetEnabledChange={setMagnetEnabled}
+        onMagnetStrengthChange={setMagnetStrength}
+        onXrayEnabledChange={setXrayEnabled}
+        onXrayBlurStrengthChange={setXrayBlurStrength}
+        onXrayFocusDistanceChange={setXrayFocusDistance}
+        onXrayFocusRangeChange={setXrayFocusRange}
+        onLaserEnabledChange={setLaserEnabled}
+        onFlightModeChange={handleFlightModeChange}
+        onWindChange={handleWindChange}
+        onThermalChange={handleThermalChange}
+        onCameraModeChange={setCameraMode}
+        onPause={() => setPaused(value => !value)}
+        onFogToggle={handleFogToggle}
+        onScreenThrottleChange={handleScreenThrottleChange}
+        onSaveScreenshot={handleCaptureView}
+        onReset={() => {
+          engineRef.current?.resetScene();
+          setThrust(0);
+          setRocketThrust(0);
+          setRocketMode(false);
+          setNuclearMode(false);
+          setPaused(false);
+        }}
+        onKeyboardKeyPress={handleKeyboardPress}
+        onNumpadKeyPress={handleNumpadKeyPress}
+        onNumpadKeyRelease={handleNumpadKeyRelease}
+        onStickChange={handleStickChange}
+        onBack={() => setLocation("/dini-surface-editor")}
+        defaultOpen={false}
+      />
+      {captureStatus && (
+        <div className="fw-capture-status" role="status" aria-live="polite">
+          {captureStatus}
+        </div>
+      )}
+
+      <span className="sr-only" aria-live="polite">{loading ? "Scene loading" : paused ? "Scene paused" : "Scene running"}</span>
+    </main>
+  );
+}
+
+=== END FILE: artifacts/awl-suite/src/pages/flying-world/index.tsx ===
+
+=== FILE: artifacts/awl-suite/src/shared/GiraffeBadge.tsx | 2385 bytes | SHA-256 c6c0099cb369260e0b9ff8c26c4964826cb7c9d8707e3e15144bdc0d2dc2ab83 ===
+import React from "react";
+import { useGiraffeMode } from "./giraffeMode";
+
+export interface GiraffeBadgeProps {
+  /** Optional app key for a tier override scoped to this app. */
+  appId?: string;
+  className?: string;
+}
+
+const TIER_LABELS = {
+  full: "🦒 Full",
+  balanced: "🦒 Bal",
+  turbo: "🦒🔥 Turbo",
+} as const;
+
+/**
+ * Small, touch-friendly tier switcher. Mounting it opts the host page into
+ * the shared Giraffe Mode controller; it does not enable a renderer by itself.
+ */
+export function GiraffeBadge({ appId, className }: GiraffeBadgeProps) {
+  const { tier, state, cycleTier } = useGiraffeMode(appId);
+  const label = TIER_LABELS[tier];
+  const interacting = state === "INTERACTING";
+
+  return (
+    <>
+      <style>{`
+        @keyframes giraffe-mode-pulse {
+          from { box-shadow: 0 0 4px #f5b94255; }
+          to { box-shadow: 0 0 12px #f5b942bb; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .giraffe-mode-badge { animation: none !important; }
+        }
+      `}</style>
+      <button
+        type="button"
+        className={`giraffe-mode-badge${className ? ` ${className}` : ""}`}
+        onClick={cycleTier}
+        title="🦒🔥🍨 Giraffe Mode — tap to cycle Full, Balanced, Turbo"
+        aria-label={`Giraffe Mode: ${tier}. Tap to cycle performance tiers.`}
+        aria-live="polite"
+        style={{
+          minWidth: 88,
+          minHeight: 40,
+          padding: "8px 12px",
+          borderRadius: 999,
+          border: `1px solid ${interacting ? "#f5b942" : "#68717d"}`,
+          background: interacting ? "#3d3018" : "#20252b",
+          color: "#f4f6f8",
+          font: "600 13px/1.2 system-ui, sans-serif",
+          cursor: "pointer",
+          touchAction: "manipulation",
+          boxShadow: interacting ? "0 0 10px #f5b94288" : "inset 0 0 0 1px #ffffff0a",
+          animation: interacting ? "giraffe-mode-pulse 1.1s ease-in-out infinite alternate" : "none",
+        }}
+      >
+        {label}
+        <span
+          aria-hidden="true"
+          style={{
+            display: "inline-block",
+            width: 7,
+            height: 7,
+            borderRadius: "50%",
+            marginLeft: 7,
+            verticalAlign: "middle",
+            background: state === "SETTLED" ? "#63d58d" : state === "SETTLING" ? "#f5b942" : "#ff8d3a",
+          }}
+        />
+      </button>
+    </>
+  );
+}
+
+=== END FILE: artifacts/awl-suite/src/shared/GiraffeBadge.tsx ===
+
+=== FILE: artifacts/awl-suite/src/shared/giraffeMode.ts | 9180 bytes | SHA-256 13b73f0c14e47932f656f8228902552d765652117152ce28ad85b9d038f93af6 ===
+/**
+ * Shared, opt-in interaction budget for draft rendering.
+ *
+ * Three-line adoption sketch:
+ *   const giraffe = useGiraffeMode("my-app");
+ *   onPointerMove={() => giraffe.ping()}
+ *   renderWithBudget(giraffe.budget)
+ *
+ * This module does not start renderers or require WebGL. Apps decide which
+ * budget fields they can use and keep their existing renderer as a fallback.
+ */
+import { useSyncExternalStore } from "react";
+
+export type GiraffeTier = "full" | "balanced" | "turbo";
+export type GiraffeState = "INTERACTING" | "SETTLING" | "SETTLED";
+
+export interface GiraffeBudget {
+  renderScale: number;
+  useCssSnapshot: boolean;
+  raymarchSteps: number;
+  useSingleSourcePreview: boolean;
+  allowSliceBake: boolean;
+  maxSegments: number;
+  simplifyBrush: boolean;
+  iterationScale: number;
+  instanceCap: number;
+  physicsSubsteps: number;
+  recursionCap: number;
+}
+
+export interface GiraffeSnapshot {
+  tier: GiraffeTier;
+  state: GiraffeState;
+  budget: GiraffeBudget;
+}
+
+const STORAGE_KEY = "awl_giraffe_tier";
+const SETTLE_DELAY_MS = 150;
+const SETTLING_PHASE_MS = 45;
+const FPS_WINDOW_MS = 1_000;
+const FPS_SAMPLE_LIMIT = 36;
+const MIN_FPS_SAMPLES = 8;
+const FPS_THRESHOLD = 45;
+const RENDER_SCALE_STEPS = [1, 0.85, 0.7, 0.55] as const;
+
+const TIER_BUDGETS: Record<GiraffeTier, Omit<GiraffeBudget, "renderScale"> & { renderScale: number }> = {
+  full: {
+    renderScale: 1,
+    useCssSnapshot: false,
+    raymarchSteps: 160,
+    useSingleSourcePreview: false,
+    allowSliceBake: true,
+    maxSegments: 120_000,
+    simplifyBrush: false,
+    iterationScale: 1,
+    instanceCap: 50_000,
+    physicsSubsteps: 4,
+    recursionCap: 16,
+  },
+  balanced: {
+    renderScale: 0.8,
+    useCssSnapshot: true,
+    raymarchSteps: 96,
+    useSingleSourcePreview: true,
+    allowSliceBake: false,
+    maxSegments: 40_000,
+    simplifyBrush: true,
+    iterationScale: 0.7,
+    instanceCap: 16_000,
+    physicsSubsteps: 2,
+    recursionCap: 12,
+  },
+  turbo: {
+    renderScale: 0.55,
+    useCssSnapshot: true,
+    raymarchSteps: 48,
+    useSingleSourcePreview: true,
+    allowSliceBake: false,
+    maxSegments: 12_000,
+    simplifyBrush: true,
+    iterationScale: 0.4,
+    instanceCap: 5_000,
+    physicsSubsteps: 1,
+    recursionCap: 8,
+  },
+};
+
+const TIER_ORDER: readonly GiraffeTier[] = ["full", "balanced", "turbo"];
+const SERVER_SNAPSHOT: GiraffeSnapshot = {
+  tier: "balanced",
+  state: "SETTLED",
+  budget: { ...TIER_BUDGETS.balanced },
+};
+
+function isGiraffeTier(value: unknown): value is GiraffeTier {
+  return value === "full" || value === "balanced" || value === "turbo";
+}
+
+function readStoredTier(): GiraffeTier {
+  if (typeof window === "undefined") return "balanced";
+  try {
+    const stored = window.localStorage.getItem(STORAGE_KEY);
+    return isGiraffeTier(stored) ? stored : "balanced";
+  } catch {
+    return "balanced";
+  }
+}
+
+type FrameSample = { dtMs: number; at: number };
+type SettleCallback = () => void;
+
+class GiraffeModeController {
+  private tier: GiraffeTier = readStoredTier();
+  private state: GiraffeState = "SETTLED";
+  private settleTimer: ReturnType<typeof setTimeout> | null = null;
+  private phaseTimer: ReturnType<typeof setTimeout> | null = null;
+  private samples: FrameSample[] = [];
+  private renderScaleStep = 0;
+  private listeners = new Set<() => void>();
+  private settleCallbacks = new Set<SettleCallback>();
+  private appTierOverrides = new Map<string, GiraffeTier>();
+  private snapshotCache = new Map<string, GiraffeSnapshot>();
+  private storageListenerAttached = false;
+
+  constructor() {
+    if (typeof window !== "undefined") this.attachStorageListener();
+  }
+
+  getSnapshot = (appId?: string): GiraffeSnapshot => {
+    const key = appId ?? "";
+    const cached = this.snapshotCache.get(key);
+    if (cached) return cached;
+    return this.createSnapshot(appId);
+  };
+
+  getServerSnapshot = (): GiraffeSnapshot => SERVER_SNAPSHOT;
+
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+
+  getTier = (appId?: string): GiraffeTier =>
+    (appId ? this.appTierOverrides.get(appId) : undefined) ?? this.tier;
+
+  getBudget = (appId?: string): GiraffeBudget => this.getSnapshot(appId).budget;
+
+  setTier = (tier: GiraffeTier, appId?: string): void => {
+    if (appId) {
+      if (this.appTierOverrides.get(appId) === tier) return;
+      this.appTierOverrides.set(appId, tier);
+    } else {
+      if (this.tier === tier) return;
+      this.tier = tier;
+      this.persistTier();
+    }
+    this.samples = [];
+    this.renderScaleStep = 0;
+    this.publish();
+  };
+
+  clearAppTierOverride = (appId: string): void => {
+    if (!this.appTierOverrides.delete(appId)) return;
+    this.publish();
+  };
+
+  cycleTier = (appId?: string): GiraffeTier => {
+    const current = this.getTier(appId);
+    const next = TIER_ORDER[(TIER_ORDER.indexOf(current) + 1) % TIER_ORDER.length];
+    this.setTier(next, appId);
+    return next;
+  };
+
+  ping = (): void => {
+    if (this.state !== "INTERACTING") {
+      this.state = "INTERACTING";
+      this.samples = [];
+      this.renderScaleStep = 0;
+      this.clearTimers();
+      this.publish();
+    } else {
+      this.clearTimers();
+    }
+    this.settleTimer = setTimeout(() => {
+      this.state = "SETTLING";
+      this.publish();
+      this.phaseTimer = setTimeout(() => this.finishSettling(), SETTLING_PHASE_MS);
+    }, Math.max(0, SETTLE_DELAY_MS - SETTLING_PHASE_MS));
+  };
+
+  recordFrame = (dtMs: number, appId?: string): void => {
+    if (this.state !== "INTERACTING" || !Number.isFinite(dtMs) || dtMs <= 0) return;
+    if (this.getTier(appId) === "full") return;
+
+    const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+    this.samples.push({ dtMs, at: now });
+    while (this.samples.length > FPS_SAMPLE_LIMIT || now - this.samples[0].at > FPS_WINDOW_MS) {
+      this.samples.shift();
+    }
+    if (this.samples.length < MIN_FPS_SAMPLES) return;
+
+    const elapsed = this.samples.reduce((total, sample) => total + sample.dtMs, 0);
+    const fps = elapsed > 0 ? (this.samples.length * 1000) / elapsed : Infinity;
+    if (fps < FPS_THRESHOLD && this.renderScaleStep < RENDER_SCALE_STEPS.length - 1) {
+      this.renderScaleStep += 1;
+      this.publish();
+    }
+  };
+
+  onSettle = (callback: SettleCallback): (() => void) => {
+    this.settleCallbacks.add(callback);
+    return () => this.settleCallbacks.delete(callback);
+  };
+
+  private finishSettling(): void {
+    this.phaseTimer = null;
+    if (this.state !== "SETTLING") return;
+    this.state = "SETTLED";
+    this.samples = [];
+    this.renderScaleStep = 0;
+    this.publish();
+    for (const callback of [...this.settleCallbacks]) {
+      try {
+        callback();
+      } catch (error) {
+        console.error("Giraffe Mode settle callback failed:", error);
+      }
+    }
+  }
+
+  private createSnapshot(appId?: string): GiraffeSnapshot {
+    const tier = this.getTier(appId);
+    const base = TIER_BUDGETS[tier];
+    const scale = RENDER_SCALE_STEPS[this.renderScaleStep] ?? 1;
+    const snapshot: GiraffeSnapshot = {
+      tier,
+      state: this.state,
+      budget: {
+        ...base,
+        renderScale: base.renderScale * (this.state === "INTERACTING" ? scale : 1),
+      },
+    };
+    this.snapshotCache.set(appId ?? "", snapshot);
+    return snapshot;
+  }
+
+  private publish(): void {
+    this.snapshotCache.clear();
+    for (const listener of this.listeners) listener();
+  }
+
+  private clearTimers(): void {
+    if (this.settleTimer) clearTimeout(this.settleTimer);
+    if (this.phaseTimer) clearTimeout(this.phaseTimer);
+    this.settleTimer = null;
+    this.phaseTimer = null;
+  }
+
+  private persistTier(): void {
+    if (typeof window === "undefined") return;
+    try {
+      window.localStorage.setItem(STORAGE_KEY, this.tier);
+    } catch {
+      // Giraffe Mode remains usable for this tab when storage is unavailable.
+    }
+  }
+
+  private attachStorageListener(): void {
+    if (this.storageListenerAttached || typeof window === "undefined") return;
+    this.storageListenerAttached = true;
+    window.addEventListener("storage", (event) => {
+      if (event.key !== STORAGE_KEY) return;
+      this.tier = isGiraffeTier(event.newValue) ? event.newValue : "balanced";
+      this.publish();
+    });
+  }
+}
+
+export const giraffeMode = new GiraffeModeController();
+
+/**
+ * Subscribe React to the shared controller. Optional `appId` enables a local
+ * tier override without changing the suite-wide persisted tier.
+ */
+export function useGiraffeMode(appId?: string): GiraffeSnapshot & {
+  ping: () => void;
+  recordFrame: (dtMs: number) => void;
+  setTier: (tier: GiraffeTier) => void;
+  cycleTier: () => GiraffeTier;
+  onSettle: (callback: SettleCallback) => () => void;
+} {
+  const snapshot = useSyncExternalStore(
+    giraffeMode.subscribe,
+    () => giraffeMode.getSnapshot(appId),
+    giraffeMode.getServerSnapshot,
+  );
+
+  return {
+    ...snapshot,
+    ping: giraffeMode.ping,
+    recordFrame: (dtMs) => giraffeMode.recordFrame(dtMs, appId),
+    setTier: (tier) => giraffeMode.setTier(tier, appId),
+    cycleTier: () => giraffeMode.cycleTier(appId),
+    onSettle: giraffeMode.onSettle,
+  };
+}
+
+=== END FILE: artifacts/awl-suite/src/shared/giraffeMode.ts ===
+
+=== END OF PART 1 OF 12 ===

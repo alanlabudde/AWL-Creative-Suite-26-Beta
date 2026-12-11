@@ -1,0 +1,20 @@
+.fw-celestial-controls { min-width: 0; }
+.fw-celestial-status { padding: 10px; background: #142e3a; border: 1px solid #638390; border-radius: 8px; color: #f3f5e9; font-size: 13px; }
+.fw-celestial-status small { display: block; margin-top: 5px; color: #cbdae0; font-size: 11px; }
+.fw-celestial-live-row, .fw-celestial-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 10px 0; }
+.fw-celestial-live-row > span { font-size: 11px; opacity: .8; }
+.fw-celestial-preview { margin: 14px 0; }
+.fw-celestial-preview summary { cursor: pointer; font-size: 14px; font-weight: 700; padding: 7px 0; }
+.fw-celestial-preview h4 { margin: 14px 0 7px; font-size: 13px; }
+.fw-celestial-preset-grid { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 5px; margin: 8px 0 12px; }
+.fw-celestial-preset-grid button { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 5px; min-height: 69px; padding: 7px 3px; color: #f2f5ee; background: #183b49; border: 1px solid #77959a; border-radius: 7px; cursor: pointer; touch-action: manipulation; }
+.fw-celestial-preset-grid button > span { font-size: 24px; line-height: 1.2; }
+.fw-celestial-preset-grid button small { font-size: 10px; line-height: 1.15; }
+.fw-celestial-preset-grid button[aria-pressed="true"] { background: #38616a; outline: 2px solid #f6d18c; }
+.fw-celestial-controls button:focus-visible, .fw-celestial-controls input:focus-visible { outline: 2px solid #ffd07e; outline-offset: 3px; }
+.fw-celestial-field { display: grid; gap: 5px; min-width: 0; font-size: 12px; margin: 10px 0; }
+.fw-celestial-field input { box-sizing: border-box; width: 100%; min-width: 0; padding: 9px 7px; border: 1px solid #91a1a4; border-radius: 5px; background: #f1f4eb; color: #152c34; font: inherit; font-size: 16px; }
+.fw-celestial-location { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.fw-celestial-error { color: #ffc1ac !important; font-weight: 600; }
+.fw-moon-size-ends { display: flex; justify-content: space-between; gap: 10px; }
+.fw-moon-size-control input[type="range"] { padding: 0; min-height: 36px; accent-color: #f6d18c; }

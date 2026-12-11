@@ -1,0 +1,2472 @@
+GRAHAM BELL — GEMINI SOURCE PART
+Part 6 of 12 — Surface Editor core files
+Snapshot date: 2026-11-30
+This part contains complete source files only; source files are not cut in the middle.
+Upload/attach this plain-text file to Gemini; it is not a ZIP archive.
+Files: 10
+
+=== FILE MANIFEST ===
+TEXT | 40443 bytes | SHA-256 0eec4592eb6b60a4a6184f95ca00826907c11792bf619c27c110bd05f3d302d3 | artifacts/awl-suite/src/pages/surface-editor/polyhedronAdapter.ts
+TEXT | 5461 bytes | SHA-256 bc72c222bb25c28e2cf16314897065210dc86d6f699d3a9f1cbe25ec6ec80b4f | artifacts/awl-suite/src/pages/surface-editor/polyhedronLibrary.ts
+TEXT | 14880 bytes | SHA-256 2719858ec8718c388a4e37496114b1d809fc5921a45dd113bbed581dbccf95bd | artifacts/awl-suite/src/pages/surface-editor/polyhedronNet.ts
+TEXT | 679 bytes | SHA-256 989ebb0fbf21c297848c5de310bc0d6537f0e9788c36804c53fc581259015e15 | artifacts/awl-suite/src/pages/surface-editor/polyhedronPhysics.ts
+TEXT | 5804 bytes | SHA-256 7142bc9113cc8046dc92382a21f067b725760b8734738046b6e2b4426a8475b1 | artifacts/awl-suite/src/pages/surface-editor/scenePhysics.ts
+TEXT | 3584 bytes | SHA-256 b8948fc7b713f08bbfcac0d83baad87ab2d4cb9d452acc64f90409b95c1afb28 | artifacts/awl-suite/src/pages/surface-editor/sceneVolume.ts
+TEXT | 904 bytes | SHA-256 a08991678756bf6934fa099063aa1e9f3ea7d64bad444fb170d50101a8a96a72 | artifacts/awl-suite/src/pages/surface-editor/space-filling.ts
+TEXT | 918 bytes | SHA-256 415711662355f48b2861ac5cfb8fc1b043ff413c2cf6725fb95c1ea82665ffd8 | artifacts/awl-suite/src/pages/surface-editor/studio-history.ts
+TEXT | 7453 bytes | SHA-256 6f50f410b55d8062e3a3825a9941e09da8ad0e99be034c8f5422e415db482e5b | artifacts/awl-suite/src/pages/surface-editor/surfaceMath.ts
+TEXT | 3570 bytes | SHA-256 2a8a06cc48b1ba6f26f205a49125de9a11c2c7455e7411d22ee7e5bc0495504a | artifacts/awl-suite/src/pages/surface-editor/tileCompositor.ts
+
+=== FULL FILE CONTENTS ===
+
+=== FILE: artifacts/awl-suite/src/pages/surface-editor/polyhedronAdapter.ts | 40443 bytes | SHA-256 0eec4592eb6b60a4a6184f95ca00826907c11792bf619c27c110bd05f3d302d3 ===
+import {
+  generatePoly,
+  parseOpList,
+  setOpParser,
+} from './vendor/polyhedronisme/parser.js';
+import { project2dface } from './vendor/polyhedronisme/geo.js';
+import { earClipTriangulate } from './vendor/polyhedronisme/triangulate.js';
+import {
+  isFaceSharedClusterRecipe,
+  isSpaceFillingAssemblyRecipe,
+  isStaticSpaceTilingRecipe,
+} from './space-filling';
+import { RHOMBIC_DODECAHEDRON } from '../../space-filling-solids';
+
+export interface PolyhedronRenderData {
+  recipe: string;
+  name: string;
+  vertexCount: number;
+  edgeCount: number;
+  faceCount: number;
+  cellCount?: number;
+  isCellAssembly?: boolean;
+  /** Component transforms, including XYZ stretch, are already baked into this assembly. */
+  stretchBaked?: boolean;
+  tilingLayerCounts?: number[];
+  faces: number[][];
+  faceBirthStages: Uint8Array;
+  conwayStageLabels: string[];
+  vertices: Float32Array;
+  fillPositions: Float32Array;
+  fillUvs: Float32Array;
+  fillFaceIndices: Uint32Array;
+  edgePositions: Float32Array;
+}
+
+interface PolyhedronHistoryNode {
+  faces: number[][];
+  faceNames?: string[];
+  _op?: string;
+  _parent?: PolyhedronHistoryNode;
+}
+
+interface RecipeOperation {
+  op: string;
+  args: number[];
+}
+
+const OPERATION_LABELS: Record<string, string> = {
+  a: 'Ambo',
+  c: 'Chamfer',
+  d: 'Dual',
+  g: 'Gyro',
+  k: 'Kis',
+  n: 'Inset',
+  p: 'Propellor',
+  q: 'Quinto',
+  r: 'Reflect',
+  w: 'Whirl',
+  x: 'Extrude',
+  l: 'Loft',
+  L: 'Lace',
+  I: 'Join-lace',
+  K: 'Stake',
+  H: 'Hollow',
+  u: 'Triangular subdivision',
+  C: 'Canonicalize',
+  S: 'Symmetrize',
+  A: 'Adjust',
+};
+
+function sameFaceTopology(left: number[][], right: number[][]): boolean {
+  return left.length === right.length && left.every((face, index) => {
+    const other = right[index];
+    return face.length === other.length && face.every((vertex, vertexIndex) => vertex === other[vertexIndex]);
+  });
+}
+
+function inheritedFaceIndex(op: string, faceName: string, parentFaceCount: number): number | null {
+  const patterns: Record<string, RegExp> = {
+    a: /^orig(\d+)$/,
+    c: /^orig(\d+)$/,
+    k: /^f(\d+)$/,
+    n: /^(?:ex)?(\d+)$/,
+    p: /^in(\d+)$/,
+    w: /^c(\d+)$/,
+    q: /^f_in_(\d+)$/,
+    L: /^f_in_(\d+)$/,
+    I: /^f_in_(\d+)$/,
+  };
+  const match = patterns[op]?.exec(faceName);
+  if (!match) return null;
+  const index = Number(match[1]);
+  return Number.isInteger(index) && index >= 0 && index < parentFaceCount ? index : null;
+}
+
+function buildFaceBirthStages(node: PolyhedronHistoryNode): { stages: Uint8Array; labels: string[] } {
+  const parent = node._parent;
+  if (!parent || !parent.faces?.length) {
+    return { stages: new Uint8Array(node.faces.length), labels: ['Seed'] };
+  }
+
+  const parentHistory = buildFaceBirthStages(parent);
+  if (sameFaceTopology(node.faces, parent.faces)) return parentHistory;
+
+  const operationLabel = OPERATION_LABELS[node._op ?? ''] ?? `Operation ${node._op ?? ''}`.trim();
+  const birthStage = Math.min(255, parentHistory.labels.length);
+  const labels = [...parentHistory.labels, operationLabel];
+  const stages = new Uint8Array(node.faces.length);
+  node.faces.forEach((_, faceIndex) => {
+    const inherited = inheritedFaceIndex(
+      node._op ?? '',
+      node.faceNames?.[faceIndex] ?? '',
+      parent.faces.length,
+    );
+    stages[faceIndex] = inherited === null
+      ? birthStage
+      : parentHistory.stages[inherited] ?? 0;
+  });
+  return { stages, labels };
+}
+
+const MAX_RECIPE_LENGTH = 120;
+const MAX_RECIPE_OPERATIONS = 10;
+const MAX_RESULT_FACES = 12_000;
+const MAX_RESULT_VERTICES = 12_000;
+const SPACE_FILLING_MAX_DEPTH = 2;
+const SPACE_FILLING_MAX_CELLS = 64;
+const STATIC_TILING_MAX_CELLS = 400;
+const FACE_CLUSTER_MAX_CELLS = 200;
+const STATIC_TILING_MAX_LAYERS = 12;
+const GEOMETRY_KEY_SCALE = 100_000;
+const SPACE_FILLING_DISPLAY_NAMES: Record<string, string> = {
+  C: 'Cube',
+  P3: 'Triangular prism',
+  P4: 'Square prism (cube)',
+  P6: 'Hexagonal prism',
+  daC: 'Rhombic dodecahedron',
+  tO: 'Truncated octahedron',
+  J26: 'Gyrobifastigium',
+};
+
+/**
+ * Polyhedronisme's recipe grammar is intentionally small: single-letter
+ * operators, optionally followed by one number or a comma-separated argument
+ * list. This parser provides that same input shape without bringing its viewer
+ * or a parser-generator runtime into the app.
+ */
+function parseRecipe(source: string): RecipeOperation[] {
+  const operations: RecipeOperation[] = [];
+  let cursor = 0;
+
+  while (cursor < source.length) {
+    const op = source[cursor];
+    if (!/[a-z]/i.test(op)) {
+      throw new Error(`Expected a seed or operation near “${source.slice(cursor)}”.`);
+    }
+    cursor += 1;
+    const args: number[] = [];
+
+    if (source[cursor] === '(') {
+      cursor += 1;
+      let expectNumber = true;
+      while (cursor < source.length && source[cursor] !== ')') {
+        if (!expectNumber) {
+          if (source[cursor] !== ',') {
+            throw new Error('Separate recipe numbers with commas.');
+          }
+          cursor += 1;
+        }
+        const match = source.slice(cursor).match(/^-?(?:\d+\.?\d*|\.\d+)/);
+        if (!match) throw new Error('Recipe parameters must be numbers.');
+        const value = Number(match[0]);
+        if (!Number.isFinite(value)) throw new Error('Recipe parameters must be finite numbers.');
+        args.push(value);
+        cursor += match[0].length;
+        expectNumber = false;
+      }
+      if (source[cursor] !== ')' || expectNumber) {
+        throw new Error('Close each parameter list after its final number.');
+      }
+      cursor += 1;
+    } else {
+      const match = source.slice(cursor).match(/^-?(?:\d+\.?\d*|\.\d+)/);
+      if (match) {
+        args.push(Number(match[0]));
+        cursor += match[0].length;
+      }
+    }
+
+    operations.push({ op, args });
+    if (operations.length > 32) {
+      throw new Error('That recipe expands into too many operations for this editor.');
+    }
+  }
+
+  if (operations.length === 0) throw new Error('Choose a seed, such as C for cube or I for icosahedron.');
+  return operations;
+}
+
+setOpParser({ parse: parseRecipe });
+
+function validateRecipe(recipe: string): RecipeOperation[] {
+  const compactRecipe = recipe.replace(/\s+/g, '');
+  if (compactRecipe.length > MAX_RECIPE_LENGTH) {
+    throw new Error(`Recipes are limited to ${MAX_RECIPE_LENGTH} characters.`);
+  }
+  const operations = parseOpList(compactRecipe) as RecipeOperation[];
+  if (operations.length > MAX_RECIPE_OPERATIONS) {
+    throw new Error(`Keep recipes to ${MAX_RECIPE_OPERATIONS} seeds and operations for responsive editing.`);
+  }
+  const base = operations[operations.length - 1];
+  if (!'TCOIDPAYJUV'.includes(base.op)) {
+    throw new Error('The recipe needs a supported seed at the end: T, C, O, I, D, P, A, Y, J, U, or V.');
+  }
+
+  const baseCount = base.args[0];
+  if (['P', 'A', 'Y', 'U', 'V'].includes(base.op)
+    && (!Number.isInteger(baseCount) || baseCount < 3 || baseCount > 32)) {
+    throw new Error('Prism, antiprism, pyramid, and cupola seeds need a side count from 3 to 32.');
+  }
+  if (base.op === 'J' && (!Number.isInteger(baseCount) || baseCount < 1 || baseCount > 92)) {
+    throw new Error('Johnson solid seeds are numbered J1 through J92.');
+  }
+
+  for (const operation of operations.slice(0, -1)) {
+    if (operation.args.some(value => Math.abs(value) > 1000)) {
+      throw new Error('Recipe parameters must stay within ±1000.');
+    }
+    if (operation.op === 'u') {
+      const [m = 2, n = 0] = operation.args;
+      if (m < 0 || n < 0 || m > 6 || n > 6 || m * m + m * n + n * n > 48) {
+        throw new Error('Triangular subdivision is limited to keep geometry generation responsive.');
+      }
+    }
+    if (['k', 'n', 'x', 'l'].includes(operation.op) && operation.args[0] !== undefined) {
+      if (operation.args[0] < 0 || operation.args[0] > 32) {
+        throw new Error('Face selection values must be between 0 and 32.');
+      }
+    }
+    if (operation.op === 'C' && operation.args[0] !== undefined
+      && (operation.args[0] < 2 || operation.args[0] > 40)) {
+      throw new Error('Canonicalization is limited to 2–40 iterations in this interactive editor.');
+    }
+    if (operation.op === 'S' && operation.args[0] !== undefined
+      && (operation.args[0] < 1 || operation.args[0] > 60)) {
+      throw new Error('Symmetrization is limited to 1–60 iterations in this interactive editor.');
+    }
+    if (operation.op === 'A' && operation.args[0] !== undefined
+      && (operation.args[0] < 1 || operation.args[0] > 60)) {
+      throw new Error('Adjustment is limited to 1–60 iterations in this interactive editor.');
+    }
+  }
+
+  return operations;
+}
+
+function pushTriangle(
+  positions: number[],
+  uvs: number[],
+  face: number[],
+  projected: number[][],
+  triangle: number[],
+  vertices: number[][],
+): void {
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const point of projected) {
+    minX = Math.min(minX, point[0]);
+    maxX = Math.max(maxX, point[0]);
+    minY = Math.min(minY, point[1]);
+    maxY = Math.max(maxY, point[1]);
+  }
+  const width = Math.max(maxX - minX, 1e-6);
+  const height = Math.max(maxY - minY, 1e-6);
+
+  for (const localIndex of triangle) {
+    const vertex = vertices[face[localIndex]];
+    const point = projected[localIndex];
+    positions.push(vertex[0], vertex[1], vertex[2]);
+    uvs.push((point[0] - minX) / width, 1 - (point[1] - minY) / height);
+  }
+}
+
+interface RenderMeshInput {
+  recipe: string;
+  name: string;
+  vertices: number[][];
+  faces: number[][];
+  faceBirthStages: Uint8Array;
+  conwayStageLabels: string[];
+  visibleFaces?: boolean[];
+  cellCount?: number;
+  isCellAssembly?: boolean;
+  tilingLayerCounts?: number[];
+}
+
+export function buildRenderDataFromMesh(input: RenderMeshInput): PolyhedronRenderData {
+  const {
+    recipe, name, vertices, faces, faceBirthStages, conwayStageLabels,
+    visibleFaces, cellCount, isCellAssembly, tilingLayerCounts,
+  } = input;
+  const faceVisibility = visibleFaces ?? faces.map(() => true);
+  if (vertices.length > MAX_RESULT_VERTICES || faces.length > MAX_RESULT_FACES) {
+    throw new Error(`This arrangement produced ${vertices.length} vertices and ${faces.length} faces, above the interactive safety limit.`);
+  }
+  if (!vertices.length || !faces.length) {
+    throw new Error('That recipe did not produce a renderable solid.');
+  }
+
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const fillFaceIndices: number[] = [];
+  for (let faceIndex = 0; faceIndex < faces.length; faceIndex += 1) {
+    if (!faceVisibility[faceIndex]) continue;
+    const face = faces[faceIndex];
+    if (face.length < 3) continue;
+    const projected = project2dface(face.map(index => vertices[index]));
+    const triangles = face.length === 3
+      ? [[0, 1, 2]]
+      : earClipTriangulate(projected);
+    if (triangles.length !== face.length - 2) {
+      throw new Error(`Could not triangulate one face of ${name || recipe}; try a different operation or seed.`);
+    }
+    for (const triangle of triangles) {
+      if (triangle.length === 3) {
+        pushTriangle(positions, uvs, face, projected, triangle, vertices);
+        fillFaceIndices.push(faceIndex, faceIndex, faceIndex);
+      }
+    }
+  }
+
+  const edgeMap = new Map<string, [number, number]>();
+  faces.forEach(face => {
+    for (let index = 0; index < face.length; index += 1) {
+      const a = face[index];
+      const b = face[(index + 1) % face.length];
+      edgeMap.set(a < b ? `${a}~${b}` : `${b}~${a}`, [a, b]);
+    }
+  });
+  const edges = Array.from(edgeMap.values());
+  const edgePositions: number[] = [];
+  for (const [start, end] of edges) {
+    const a = vertices[start];
+    const b = vertices[end];
+    edgePositions.push(a[0], a[1], a[2], b[0], b[1], b[2]);
+  }
+
+  return {
+    recipe,
+    name,
+    vertexCount: vertices.length,
+    edgeCount: edges.length,
+    faceCount: faces.length,
+    ...(cellCount === undefined ? {} : { cellCount }),
+    ...(isCellAssembly ? { isCellAssembly: true } : {}),
+    ...(tilingLayerCounts ? { tilingLayerCounts: [...tilingLayerCounts] } : {}),
+    faces: faces.map(face => [...face]),
+    faceBirthStages,
+    conwayStageLabels,
+    vertices: Float32Array.from(vertices.flat()),
+    fillPositions: Float32Array.from(positions),
+    fillUvs: Float32Array.from(uvs),
+    fillFaceIndices: Uint32Array.from(fillFaceIndices),
+    edgePositions: Float32Array.from(edgePositions),
+  };
+}
+
+type CellKind = 'octahedron' | 'tetrahedron' | 'dodecahedron';
+interface PlacedCell {
+  kind: CellKind;
+  depth: number;
+  vertices: number[][];
+  faces: number[][];
+}
+
+function pointKey(point: number[]): string {
+  return point.map(value => Math.round(value * GEOMETRY_KEY_SCALE)).join(',');
+}
+
+function sortedGeometryKey(points: number[][]): string {
+  return points.map(pointKey).sort().join(';');
+}
+
+function cellCenter(vertices: number[][]): number[] {
+  const total = vertices.reduce((sum, point) => [
+    sum[0] + point[0],
+    sum[1] + point[1],
+    sum[2] + point[2],
+  ], [0, 0, 0]);
+  return total.map(value => value / vertices.length);
+}
+
+function subtract3(a: number[], b: number[]): number[] {
+  return [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+}
+
+function dot3(a: number[], b: number[]): number {
+  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+}
+
+function cross3(a: number[], b: number[]): number[] {
+  return [
+    a[1] * b[2] - a[2] * b[1],
+    a[2] * b[0] - a[0] * b[2],
+    a[0] * b[1] - a[1] * b[0],
+  ];
+}
+
+function normalize3(vector: number[]): number[] {
+  const length = Math.hypot(vector[0], vector[1], vector[2]);
+  if (length < 1e-10) throw new Error('Could not align a cell face: its edge has zero length.');
+  return vector.map(value => value / length);
+}
+
+function outwardFace(vertices: number[][], sourceFace: number[]): { face: number[]; normal: number[] } {
+  const center = cellCenter(vertices);
+  const faceCenter = cellCenter(sourceFace.map(index => vertices[index]));
+  const edgeA = subtract3(vertices[sourceFace[1]], vertices[sourceFace[0]]);
+  const edgeB = subtract3(vertices[sourceFace[2]], vertices[sourceFace[0]]);
+  let normal = normalize3(cross3(edgeA, edgeB));
+  let face = [...sourceFace];
+  if (dot3(normal, subtract3(faceCenter, center)) < 0) {
+    face = [face[0], ...face.slice(1).reverse()];
+    normal = normal.map(value => -value);
+  }
+  return { face, normal };
+}
+
+function edgeLength(vertices: number[][], faces: number[][]): number {
+  for (const face of faces) {
+    if (face.length >= 2) {
+      return Math.hypot(...subtract3(vertices[face[0]], vertices[face[1]]));
+    }
+  }
+  throw new Error('A space-filling cell has no measurable edge.');
+}
+
+function normalizedCell(data: PolyhedronRenderData, kind: CellKind): PlacedCell {
+  const vertices = Array.from({ length: data.vertexCount }, (_, index) => [
+    data.vertices[index * 3],
+    data.vertices[index * 3 + 1],
+    data.vertices[index * 3 + 2],
+  ]);
+  const scale = 1 / edgeLength(vertices, data.faces);
+  return {
+    kind,
+    depth: 0,
+    vertices: vertices.map(point => point.map(value => value * scale)),
+    faces: data.faces.map(face => [...face]),
+  };
+}
+
+function attachCellAcrossFace(
+  source: PlacedCell,
+  target: PlacedCell,
+  targetFaceIndices: number[],
+): PlacedCell {
+  const sourceFace = outwardFace(source.vertices, source.faces[0]).face;
+  const targetOutward = outwardFace(target.vertices, targetFaceIndices);
+  const targetFace = [...targetOutward.face];
+  const desiredNormal = targetOutward.normal.map(value => -value);
+  const targetRawNormal = normalize3(cross3(
+    subtract3(target.vertices[targetFace[1]], target.vertices[targetFace[0]]),
+    subtract3(target.vertices[targetFace[2]], target.vertices[targetFace[0]]),
+  ));
+  if (dot3(targetRawNormal, desiredNormal) < 0) {
+    targetFace.splice(1, targetFace.length - 1, ...targetFace.slice(1).reverse());
+  }
+
+  const sourceOrigin = source.vertices[sourceFace[0]];
+  const sourceU = normalize3(subtract3(source.vertices[sourceFace[1]], sourceOrigin));
+  const sourceNormal = normalize3(cross3(
+    subtract3(source.vertices[sourceFace[1]], sourceOrigin),
+    subtract3(source.vertices[sourceFace[2]], sourceOrigin),
+  ));
+  const sourceV = cross3(sourceNormal, sourceU);
+
+  const targetOrigin = target.vertices[targetFace[0]];
+  const targetU = normalize3(subtract3(target.vertices[targetFace[1]], targetOrigin));
+  const targetV = cross3(desiredNormal, targetU);
+
+  const vertices = source.vertices.map(point => {
+    const delta = subtract3(point, sourceOrigin);
+    const localU = dot3(delta, sourceU);
+    const localV = dot3(delta, sourceV);
+    const localN = dot3(delta, sourceNormal);
+    return [
+      targetOrigin[0] + targetU[0] * localU + targetV[0] * localV + desiredNormal[0] * localN,
+      targetOrigin[1] + targetU[1] * localU + targetV[1] * localV + desiredNormal[1] * localN,
+      targetOrigin[2] + targetU[2] * localU + targetV[2] * localV + desiredNormal[2] * localN,
+    ];
+  });
+
+  return {
+    kind: source.kind,
+    depth: target.depth + 1,
+    vertices,
+    faces: source.faces.map(face => [...face]),
+  };
+}
+
+function reflectCellAcrossFace(target: PlacedCell, targetFaceIndices: number[]): PlacedCell {
+  const { face, normal } = outwardFace(target.vertices, targetFaceIndices);
+  const faceCenter = cellCenter(face.map(index => target.vertices[index]));
+  const planeOffset = dot3(normal, faceCenter);
+  const vertices = target.vertices.map(point => {
+    const distance = planeOffset - dot3(normal, point);
+    return [
+      point[0] + 2 * distance * normal[0],
+      point[1] + 2 * distance * normal[1],
+      point[2] + 2 * distance * normal[2],
+    ];
+  });
+  face.forEach(index => {
+    vertices[index] = [...target.vertices[index]];
+  });
+  return {
+    kind: target.kind,
+    depth: target.depth + 1,
+    vertices,
+    faces: target.faces.map(sourceFace => [
+      sourceFace[0],
+      ...sourceFace.slice(1).reverse(),
+    ]),
+  };
+}
+
+interface ConvexCellMetrics {
+  center: number[];
+  radius: number;
+  faceNormals: number[][];
+  edgeDirections: number[][];
+}
+
+function convexCellMetrics(cell: PlacedCell): ConvexCellMetrics {
+  const center = cellCenter(cell.vertices);
+  const radius = Math.max(...cell.vertices.map(point => Math.hypot(...subtract3(point, center))));
+  const faceNormals = new Map<string, number[]>();
+  const edgeDirections = new Map<string, number[]>();
+  for (const sourceFace of cell.faces) {
+    const { face, normal } = outwardFace(cell.vertices, sourceFace);
+    faceNormals.set(pointKey(normal), normal);
+    for (let index = 0; index < face.length; index += 1) {
+      let direction = normalize3(subtract3(
+        cell.vertices[face[(index + 1) % face.length]],
+        cell.vertices[face[index]],
+      ));
+      const firstNonZero = direction.find(value => Math.abs(value) > 1e-7) ?? 1;
+      if (firstNonZero < 0) direction = direction.map(value => -value);
+      edgeDirections.set(pointKey(direction), direction);
+    }
+  }
+  return {
+    center,
+    radius,
+    faceNormals: Array.from(faceNormals.values()),
+    edgeDirections: Array.from(edgeDirections.values()),
+  };
+}
+
+function projectionRange(vertices: number[][], axis: number[]): [number, number] {
+  let min = Infinity;
+  let max = -Infinity;
+  for (const point of vertices) {
+    const projection = dot3(point, axis);
+    min = Math.min(min, projection);
+    max = Math.max(max, projection);
+  }
+  return [min, max];
+}
+
+function cellsOverlapInterior(
+  first: PlacedCell,
+  second: PlacedCell,
+  metricsCache: Map<PlacedCell, ConvexCellMetrics>,
+): boolean {
+  let firstMetrics = metricsCache.get(first);
+  if (!firstMetrics) {
+    firstMetrics = convexCellMetrics(first);
+    metricsCache.set(first, firstMetrics);
+  }
+  let secondMetrics = metricsCache.get(second);
+  if (!secondMetrics) {
+    secondMetrics = convexCellMetrics(second);
+    metricsCache.set(second, secondMetrics);
+  }
+
+  if (Math.hypot(...subtract3(firstMetrics.center, secondMetrics.center))
+    >= firstMetrics.radius + secondMetrics.radius - 1e-6) {
+    return false;
+  }
+
+  const separates = (axis: number[]): boolean => {
+    const length = Math.hypot(...axis);
+    if (length < 1e-8) return false;
+    const unit = axis.map(value => value / length);
+    const [firstMin, firstMax] = projectionRange(first.vertices, unit);
+    const [secondMin, secondMax] = projectionRange(second.vertices, unit);
+    return firstMax <= secondMin + 1e-5 || secondMax <= firstMin + 1e-5;
+  };
+
+  for (const axis of [...firstMetrics.faceNormals, ...secondMetrics.faceNormals]) {
+    if (separates(axis)) return false;
+  }
+  for (const firstEdge of firstMetrics.edgeDirections) {
+    for (const secondEdge of secondMetrics.edgeDirections) {
+      if (separates(cross3(firstEdge, secondEdge))) return false;
+    }
+  }
+  return true;
+}
+
+interface FaceClusterShells {
+  shells: PlacedCell[][];
+  cumulativeCounts: number[];
+}
+
+function enumerateFaceSharedDodecahedronShells(
+  base: PolyhedronRenderData,
+  maxCells = FACE_CLUSTER_MAX_CELLS,
+): FaceClusterShells {
+  const seed = normalizedCell(base, 'dodecahedron');
+  const shells: PlacedCell[][] = [[seed]];
+  const cumulativeCounts = [1];
+  const seenCells = new Set([sortedGeometryKey(seed.vertices)]);
+  const metricsCache = new Map<PlacedCell, ConvexCellMetrics>();
+  metricsCache.set(seed, convexCellMetrics(seed));
+  let frontier = shells[0];
+  let placed = [...frontier];
+
+  for (let layer = 1; layer <= STATIC_TILING_MAX_LAYERS; layer += 1) {
+    const candidates = new Map<string, PlacedCell>();
+    for (const target of frontier) {
+      for (const face of target.faces) {
+        const candidate = reflectCellAcrossFace(target, face);
+        candidate.depth = layer;
+        const key = sortedGeometryKey(candidate.vertices);
+        if (seenCells.has(key) || candidates.has(key)) continue;
+        if (placed.some(existing => cellsOverlapInterior(candidate, existing, metricsCache))) continue;
+        candidates.set(key, candidate);
+      }
+    }
+
+    const orderedCandidates = Array.from(candidates.entries())
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([, cell]) => cell);
+    let next: PlacedCell[] = [];
+    if (layer === 1) {
+      const byCenter = new Map(orderedCandidates.map(cell => [
+        pointKey(cellCenter(cell.vertices)),
+        cell,
+      ]));
+      const visitedCenters = new Set<string>();
+      const oppositePairs: PlacedCell[][] = [];
+      for (const cell of orderedCandidates) {
+        const center = cellCenter(cell.vertices);
+        const centerKey = pointKey(center);
+        if (visitedCenters.has(centerKey)) continue;
+        const oppositeKey = pointKey(center.map(value => -value));
+        const opposite = byCenter.get(oppositeKey);
+        if (!opposite || opposite === cell) continue;
+        visitedCenters.add(centerKey);
+        visitedCenters.add(oppositeKey);
+        oppositePairs.push([cell, opposite]);
+      }
+      const conflicts = oppositePairs.map((pair, index) => oppositePairs.map((other, otherIndex) =>
+        index !== otherIndex && pair.some(first =>
+          other.some(second => cellsOverlapInterior(first, second, metricsCache)),
+        ),
+      ));
+      let bestPairs: number[] = [];
+      const searchPairs = (index: number, chosen: number[]) => {
+        if (chosen.length + oppositePairs.length - index <= bestPairs.length) return;
+        if (index === oppositePairs.length) {
+          if (chosen.length > bestPairs.length) bestPairs = [...chosen];
+          return;
+        }
+        if (chosen.every(selected => !conflicts[selected][index])) {
+          searchPairs(index + 1, [...chosen, index]);
+        }
+        searchPairs(index + 1, chosen);
+      };
+      searchPairs(0, []);
+      next = bestPairs.flatMap(index => oppositePairs[index]);
+    } else {
+      for (const candidate of orderedCandidates) {
+        if (next.some(existing => cellsOverlapInterior(candidate, existing, metricsCache))) continue;
+        next.push(candidate);
+      }
+    }
+    if (!next.length || placed.length + next.length > maxCells) break;
+    for (const cell of next) {
+      seenCells.add(sortedGeometryKey(cell.vertices));
+      metricsCache.set(cell, convexCellMetrics(cell));
+    }
+    shells.push(next);
+    cumulativeCounts.push(placed.length + next.length);
+    placed = [...placed, ...next];
+    frontier = next;
+  }
+
+  return { shells, cumulativeCounts };
+}
+
+function withTilingLayerCounts(
+  data: PolyhedronRenderData,
+  recipe: string,
+): PolyhedronRenderData {
+  if (isStaticSpaceTilingRecipe(recipe)) {
+    const maxCells = Math.min(
+      STATIC_TILING_MAX_CELLS,
+      Math.floor(MAX_RESULT_VERTICES / Math.max(1, data.vertexCount)),
+      Math.floor(MAX_RESULT_FACES / Math.max(1, data.faceCount)),
+    );
+    const { cumulativeCounts } = enumerateStaticTilingShells(data, maxCells);
+    return { ...data, tilingLayerCounts: cumulativeCounts };
+  }
+  if (isFaceSharedClusterRecipe(recipe)) {
+    const maxCells = Math.min(
+      FACE_CLUSTER_MAX_CELLS,
+      Math.floor(MAX_RESULT_VERTICES / Math.max(1, data.vertexCount)),
+      Math.floor(MAX_RESULT_FACES / Math.max(1, data.faceCount)),
+    );
+    const { cumulativeCounts } = enumerateFaceSharedDodecahedronShells(data, maxCells);
+    return { ...data, tilingLayerCounts: cumulativeCounts };
+  }
+  return data;
+}
+
+function buildFaceSharedDodecahedronCluster(
+  base: PolyhedronRenderData,
+  recipe: string,
+  requestedLayer: number,
+): PolyhedronRenderData {
+  const maxCells = Math.min(
+    FACE_CLUSTER_MAX_CELLS,
+    Math.floor(MAX_RESULT_VERTICES / Math.max(1, base.vertexCount)),
+    Math.floor(MAX_RESULT_FACES / Math.max(1, base.faceCount)),
+  );
+  const { shells, cumulativeCounts } = enumerateFaceSharedDodecahedronShells(base, maxCells);
+  const layer = Math.max(0, Math.min(
+    shells.length - 1,
+    Math.round(Number.isFinite(requestedLayer) ? requestedLayer : 0),
+  ));
+  const vertices: number[][] = [];
+  const vertexIndexByKey = new Map<string, number>();
+  const faces: number[][] = [];
+  const faceBirthStages: number[] = [];
+  const faceOccurrences = new Map<string, number>();
+  for (const shell of shells.slice(0, layer + 1)) {
+    for (const cell of shell) {
+      const localToGlobal = cell.vertices.map(point => {
+        const key = pointKey(point);
+        const existing = vertexIndexByKey.get(key);
+        if (existing !== undefined) return existing;
+        const index = vertices.length;
+        vertices.push(point);
+        vertexIndexByKey.set(key, index);
+        return index;
+      });
+      for (const localFace of cell.faces) {
+        const face = localFace.map(index => localToGlobal[index]);
+        faces.push(face);
+        faceBirthStages.push(cell.depth);
+        const key = face.map(index => String(index)).sort().join(':');
+        faceOccurrences.set(key, (faceOccurrences.get(key) ?? 0) + 1);
+      }
+    }
+  }
+  const visibleFaces = faces.map(face => {
+    const key = face.map(index => String(index)).sort().join(':');
+    return faceOccurrences.get(key) === 1;
+  });
+  const cellCount = cumulativeCounts[layer];
+  return buildRenderDataFromMesh({
+    recipe,
+    name: `Dodecahedron face-sharing cluster · ${cellCount} solids`,
+    vertices,
+    faces,
+    faceBirthStages: Uint8Array.from(faceBirthStages),
+    conwayStageLabels: Array.from(
+      { length: layer + 1 },
+      (_, index) => index === 0 ? 'Center solid' : `Face-sharing cluster layer ${index}`,
+    ),
+    visibleFaces,
+    cellCount,
+    isCellAssembly: true,
+    tilingLayerCounts: cumulativeCounts,
+  });
+}
+
+function buildTetraOctaHoneycomb(recipe: string): PolyhedronRenderData {
+  const octaTemplate = normalizedCell(buildPolyhedronRenderData('O'), 'octahedron');
+  const tetraTemplate = normalizedCell(buildPolyhedronRenderData('T'), 'tetrahedron');
+  const cells: PlacedCell[] = [{ ...octaTemplate, depth: 0 }];
+  const seenCells = new Set([`octahedron:${sortedGeometryKey(octaTemplate.vertices)}`]);
+  const visitedFaces = new Set<string>();
+
+  for (let index = 0; index < cells.length; index += 1) {
+    const current = cells[index];
+    if (current.depth >= SPACE_FILLING_MAX_DEPTH) continue;
+    const neighborTemplate = current.kind === 'octahedron' ? tetraTemplate : octaTemplate;
+
+    for (const face of current.faces) {
+      const key = sortedGeometryKey(face.map(vertex => current.vertices[vertex]));
+      if (visitedFaces.has(key)) continue;
+      visitedFaces.add(key);
+      const neighbor = attachCellAcrossFace(neighborTemplate, current, face);
+      const cellKey = `${neighbor.kind}:${sortedGeometryKey(neighbor.vertices)}`;
+      if (seenCells.has(cellKey)) continue;
+      if (cells.length >= SPACE_FILLING_MAX_CELLS) {
+        throw new Error('The finite honeycomb preview reached its safety limit.');
+      }
+      seenCells.add(cellKey);
+      cells.push(neighbor);
+    }
+  }
+
+  const vertices: number[][] = [];
+  const vertexIndexByKey = new Map<string, number>();
+  const faces: number[][] = [];
+  const faceBirthStages: number[] = [];
+  const faceOccurrences = new Map<string, number>();
+
+  for (const cell of cells) {
+    const localToGlobal = cell.vertices.map(point => {
+      const key = pointKey(point);
+      const existing = vertexIndexByKey.get(key);
+      if (existing !== undefined) return existing;
+      const index = vertices.length;
+      vertices.push(point);
+      vertexIndexByKey.set(key, index);
+      return index;
+    });
+    for (const localFace of cell.faces) {
+      const face = localFace.map(index => localToGlobal[index]);
+      faces.push(face);
+      faceBirthStages.push(cell.kind === 'octahedron' ? 0 : 1);
+      const faceKey = face.map(index => String(index)).sort().join(':');
+      faceOccurrences.set(faceKey, (faceOccurrences.get(faceKey) ?? 0) + 1);
+    }
+  }
+
+  const visibleFaces = faces.map(face => {
+    const faceKey = face.map(index => String(index)).sort().join(':');
+    return faceOccurrences.get(faceKey) === 1;
+  });
+  const octaCount = cells.filter(cell => cell.kind === 'octahedron').length;
+  const tetraCount = cells.length - octaCount;
+  const labels = [
+    `Octahedron cells (${octaCount})`,
+    `Tetrahedron cells (${tetraCount})`,
+  ];
+  return buildRenderDataFromMesh({
+    recipe,
+    name: `Tetrahedron–octahedron honeycomb sample · ${cells.length} cells`,
+    vertices,
+    faces,
+    faceBirthStages: Uint8Array.from(faceBirthStages),
+    conwayStageLabels: labels,
+    visibleFaces,
+    cellCount: cells.length,
+    isCellAssembly: true,
+  });
+}
+
+interface StaticTilingShells {
+  shells: number[][][];
+  cumulativeCounts: number[];
+}
+
+function staticTilingNeighborOffsets(data: PolyhedronRenderData): number[][] {
+  const vertices = Array.from({ length: data.vertexCount }, (_, index) => [
+    data.vertices[index * 3],
+    data.vertices[index * 3 + 1],
+    data.vertices[index * 3 + 2],
+  ]);
+  const center = cellCenter(vertices);
+  const offsets = new Map<string, number[]>();
+  for (const face of data.faces) {
+    const faceCenter = cellCenter(face.map(index => vertices[index]));
+    const offset = faceCenter.map((value, axis) => (value - center[axis]) * 2);
+    if (Math.hypot(...offset) < 1e-8) continue;
+    offsets.set(pointKey(offset), offset);
+  }
+  return Array.from(offsets.values());
+}
+
+function enumerateStaticTilingShells(
+  data: PolyhedronRenderData,
+  maxCells = STATIC_TILING_MAX_CELLS,
+): StaticTilingShells {
+  const neighborOffsets = staticTilingNeighborOffsets(data);
+  if (neighborOffsets.length < 4) {
+    throw new Error('This cell does not expose enough verified face-neighbor directions to tile space.');
+  }
+
+  const shells: number[][][] = [[[0, 0, 0]]];
+  const cumulativeCounts = [1];
+  const seen = new Set([pointKey([0, 0, 0])]);
+  let frontier = shells[0];
+
+  for (let layer = 1; layer <= STATIC_TILING_MAX_LAYERS; layer += 1) {
+    const nextByKey = new Map<string, number[]>();
+    for (const center of frontier) {
+      for (const offset of neighborOffsets) {
+        const candidate = center.map((value, axis) => value + offset[axis]);
+        const key = pointKey(candidate);
+        if (!seen.has(key)) nextByKey.set(key, candidate);
+      }
+    }
+    const next = Array.from(nextByKey.values());
+    if (!next.length || cumulativeCounts[cumulativeCounts.length - 1] + next.length > maxCells) break;
+    next.forEach(center => seen.add(pointKey(center)));
+    shells.push(next);
+    cumulativeCounts.push(cumulativeCounts[cumulativeCounts.length - 1] + next.length);
+    frontier = next;
+  }
+  return { shells, cumulativeCounts };
+}
+
+function buildStaticSpaceTiling(
+  base: PolyhedronRenderData,
+  recipe: string,
+  requestedLayer: number,
+): PolyhedronRenderData {
+  const maxCells = Math.min(
+    STATIC_TILING_MAX_CELLS,
+    Math.floor(MAX_RESULT_VERTICES / Math.max(1, base.vertexCount)),
+    Math.floor(MAX_RESULT_FACES / Math.max(1, base.faceCount)),
+  );
+  const { shells, cumulativeCounts } = enumerateStaticTilingShells(base, maxCells);
+  const layer = Math.max(0, Math.min(
+    shells.length - 1,
+    Math.round(Number.isFinite(requestedLayer) ? requestedLayer : 0),
+  ));
+  const centersByLayer = shells.slice(0, layer + 1);
+  const vertices: number[][] = [];
+  const vertexIndexByKey = new Map<string, number>();
+  const faces: number[][] = [];
+  const faceBirthStages: number[] = [];
+  const faceOccurrences = new Map<string, number>();
+
+  centersByLayer.forEach((shell, layerIndex) => {
+    for (const center of shell) {
+      const localToGlobal = Array.from({ length: base.vertexCount }, (_, localIndex) => {
+        const point = [
+          base.vertices[localIndex * 3] + center[0],
+          base.vertices[localIndex * 3 + 1] + center[1],
+          base.vertices[localIndex * 3 + 2] + center[2],
+        ];
+        const key = pointKey(point);
+        const existing = vertexIndexByKey.get(key);
+        if (existing !== undefined) return existing;
+        const index = vertices.length;
+        vertices.push(point);
+        vertexIndexByKey.set(key, index);
+        return index;
+      });
+      for (const localFace of base.faces) {
+        const face = localFace.map(index => localToGlobal[index]);
+        faces.push(face);
+        faceBirthStages.push(layerIndex);
+        const key = face.map(index => String(index)).sort().join(':');
+        faceOccurrences.set(key, (faceOccurrences.get(key) ?? 0) + 1);
+      }
+    }
+  });
+
+  const visibleFaces = faces.map(face => {
+    const key = face.map(index => String(index)).sort().join(':');
+    return faceOccurrences.get(key) === 1;
+  });
+  const cellCount = cumulativeCounts[layer];
+  const layerLabels = Array.from(
+    { length: layer + 1 },
+    (_, index) => index === 0 ? 'Center cell' : `Neighbor shell ${index}`,
+  );
+  return buildRenderDataFromMesh({
+    recipe,
+    name: `${base.name} tiling · ${cellCount} cells`,
+    vertices,
+    faces,
+    faceBirthStages: Uint8Array.from(faceBirthStages),
+    conwayStageLabels: layerLabels,
+    visibleFaces,
+    cellCount,
+    isCellAssembly: true,
+    tilingLayerCounts: cumulativeCounts,
+  });
+}
+
+function buildExactTruncatedOctahedron(recipe: string): PolyhedronRenderData {
+  const coordinateValues = [-2, -1, 0, 1, 2];
+  const vertices: number[][] = [];
+  for (const x of coordinateValues) {
+    for (const y of coordinateValues) {
+      for (const z of coordinateValues) {
+        const point = [x, y, z];
+        const magnitudes = point.map(Math.abs).sort((left, right) => left - right);
+        if (magnitudes[0] !== 0 || magnitudes[1] !== 1 || magnitudes[2] !== 2) continue;
+        vertices.push(point.map(value => value / Math.sqrt(5)));
+      }
+    }
+  }
+  const faces = [
+    [1, 0, 2, 3],
+    [8, 4, 0, 1, 5, 10],
+    [6, 2, 0, 4, 9, 11],
+    [12, 5, 1, 3, 7, 14],
+    [7, 3, 2, 6, 13, 15],
+    [9, 4, 8, 16],
+    [10, 5, 12, 17],
+    [13, 6, 11, 18],
+    [14, 7, 15, 19],
+    [20, 16, 8, 10, 17, 21],
+    [18, 11, 9, 16, 20, 22],
+    [21, 17, 12, 14, 19, 23],
+    [19, 15, 13, 18, 22, 23],
+    [22, 20, 21, 23],
+  ];
+  const data = buildRenderDataFromMesh({
+    recipe,
+    name: 'Truncated octahedron',
+    vertices,
+    faces,
+    faceBirthStages: new Uint8Array(faces.length),
+    conwayStageLabels: ['Seed'],
+  });
+  return withTilingLayerCounts(data, recipe);
+}
+
+/** Generate bounded face/edge buffers from the upstream Conway geometry engine. */
+export interface PolyhedronBuildOptions {
+  tileIn3D?: boolean;
+  tilingLayers?: number;
+}
+
+/** Apply the existing Conway engine to a session-generated shape instead of a stock seed. */
+export function buildGeneratedConwayRenderData(
+  source: PolyhedronRenderData, operators: string, recipe: string,
+): PolyhedronRenderData {
+  const spec = `${operators}C`;
+  validateRecipe(spec);
+  const vertices = Array.from({ length: source.vertexCount }, (_, i) =>
+    Array.from(source.vertices.subarray(i * 3, i * 3 + 3)));
+  const poly = generatePoly(spec, { vertices, faces: source.faces, name: source.name });
+  if (!poly.vertices.flat().every(Number.isFinite)) throw new Error('Conway produced invalid coordinates for this shape.');
+  const history = buildFaceBirthStages(poly as PolyhedronHistoryNode);
+  return {
+    ...buildRenderDataFromMesh({
+      recipe, name: poly.name, vertices: poly.vertices, faces: poly.faces,
+      faceBirthStages: history.stages, conwayStageLabels: history.labels,
+    }),
+    stretchBaked: true,
+  };
+}
+
+export function buildPolyhedronRenderData(
+  recipe: string,
+  options: PolyhedronBuildOptions = {},
+): PolyhedronRenderData {
+  const compactRecipe = recipe.replace(/\s+/g, '');
+  if (options.tileIn3D) {
+    if (isStaticSpaceTilingRecipe(compactRecipe)) {
+      const base = buildPolyhedronRenderData(compactRecipe);
+      return buildStaticSpaceTiling(base, compactRecipe, options.tilingLayers ?? 0);
+    }
+    if (isFaceSharedClusterRecipe(compactRecipe)) {
+      const base = buildPolyhedronRenderData(compactRecipe);
+      return buildFaceSharedDodecahedronCluster(base, compactRecipe, options.tilingLayers ?? 0);
+    }
+    throw new Error('This shape has no verified static space-tiling rule or face-sharing cluster yet.');
+  }
+  if (isSpaceFillingAssemblyRecipe(compactRecipe)) {
+    return buildTetraOctaHoneycomb(compactRecipe);
+  }
+  if (compactRecipe === 'daC') {
+    // Polyhedronisme's dual-of-ambo cuboctahedron has the right face count,
+    // but its nominal rhombi are not planar. Use the exact FCC Voronoi cell
+    // shared with the Heisenberg lattice so each face is one true rhombus and
+    // the unfolded net has matching edge lengths.
+    const scale = 0.5;
+    const vertices = RHOMBIC_DODECAHEDRON.vertices.map(point => [
+      point.x * scale,
+      point.y * scale,
+      point.z * scale,
+    ]);
+    const faces = RHOMBIC_DODECAHEDRON.faces.map(face => [...face.vertices]);
+    return withTilingLayerCounts(buildRenderDataFromMesh({
+      recipe: compactRecipe,
+      name: RHOMBIC_DODECAHEDRON.name,
+      vertices,
+      faces,
+      faceBirthStages: new Uint8Array(faces.length),
+      conwayStageLabels: ['Seed'],
+    }), compactRecipe);
+  }
+  if (compactRecipe === 'tO') {
+    // Use the exact Archimedean coordinates. The vendored Conway-derived
+    // recipe has the right face counts but unequal edge lengths, which causes
+    // its square and hexagonal neighbors to miss each other in a lattice.
+    return buildExactTruncatedOctahedron(compactRecipe);
+  }
+  validateRecipe(compactRecipe);
+
+  // The upstream engine writes human-readable progress to the console. Keep
+  // repeated slider/recipe edits from flooding the app console.
+  const originalLog = console.log;
+  let polyhedron: ReturnType<typeof generatePoly>;
+  console.log = () => undefined;
+  try {
+    polyhedron = generatePoly(compactRecipe);
+  } finally {
+    console.log = originalLog;
+  }
+
+  if (polyhedron.vertices.length > MAX_RESULT_VERTICES || polyhedron.faces.length > MAX_RESULT_FACES) {
+    throw new Error(`This operation produced ${polyhedron.vertices.length} vertices and ${polyhedron.faces.length} faces, above the interactive safety limit.`);
+  }
+  if (!polyhedron.vertices.length || !polyhedron.faces.length) {
+    throw new Error('That recipe did not produce a renderable solid.');
+  }
+  const faceHistory = buildFaceBirthStages(polyhedron as PolyhedronHistoryNode);
+  return withTilingLayerCounts(buildRenderDataFromMesh({
+    recipe: compactRecipe,
+    name: SPACE_FILLING_DISPLAY_NAMES[compactRecipe] ?? polyhedron.name ?? compactRecipe,
+    vertices: polyhedron.vertices,
+    faces: polyhedron.faces,
+    faceBirthStages: faceHistory.stages,
+    conwayStageLabels: faceHistory.labels,
+  }), compactRecipe);
+}
+
+=== END FILE: artifacts/awl-suite/src/pages/surface-editor/polyhedronAdapter.ts ===
+
+=== FILE: artifacts/awl-suite/src/pages/surface-editor/polyhedronLibrary.ts | 5461 bytes | SHA-256 bc72c222bb25c28e2cf16314897065210dc86d6f699d3a9f1cbe25ec6ec80b4f ===
+import { TETRA_OCTA_HONEYCOMB_RECIPE } from './space-filling';
+
+export const seedGroups = [
+  {
+    label: 'Platonic solids',
+    options: [
+      ['T', 'Tetrahedron'],
+      ['C', 'Cube'],
+      ['O', 'Octahedron'],
+      ['I', 'Icosahedron'],
+      ['D', 'Dodecahedron'],
+    ],
+  },
+  {
+    label: 'Space-filling cells and arrangements',
+    options: [
+      ['C', 'Cube cell (single solid)'],
+      ['P3', 'Triangular prism cell'],
+      ['P4', 'Square prism cell'],
+      ['P6', 'Hexagonal prism cell'],
+      ['daC', 'Rhombic dodecahedron cell'],
+      ['tO', 'Truncated octahedron cell'],
+      ['J26', 'Gyrobifastigium cell'],
+      [TETRA_OCTA_HONEYCOMB_RECIPE, 'Tetrahedron–octahedron honeycomb sample'],
+    ],
+  },
+  {
+    label: 'Prisms',
+    options: Array.from({ length: 10 }, (_, index) => {
+      const sides = index + 3;
+      return [`P${sides}`, `${sides}-sided prism`] as const;
+    }),
+  },
+  {
+    label: 'Antiprisms',
+    options: Array.from({ length: 10 }, (_, index) => {
+      const sides = index + 3;
+      return [`A${sides}`, `${sides}-sided antiprism`] as const;
+    }),
+  },
+  {
+    label: 'Pyramids',
+    options: Array.from({ length: 10 }, (_, index) => {
+      const sides = index + 3;
+      return [`Y${sides}`, `${sides}-sided pyramid`] as const;
+    }),
+  },
+  {
+    label: 'Cupolas',
+    options: Array.from({ length: 10 }, (_, index) => {
+      const sides = index + 3;
+      return [`U${sides}`, `${sides}-sided cupola`] as const;
+    }),
+  },
+  {
+    label: 'Anticupolas',
+    options: Array.from({ length: 10 }, (_, index) => {
+      const sides = index + 3;
+      return [`V${sides}`, `${sides}-sided anticupola`] as const;
+    }),
+  },
+  {
+    label: 'Johnson solids',
+    options: Array.from({ length: 92 }, (_, index) => {
+      const number = index + 1;
+      return [`J${number}`, `Johnson solid J${number}`] as const;
+    }),
+  },
+] as const;
+
+export const singleCellSpaceFillers = new Set(['C', 'P3', 'P4', 'P6', 'daC', 'tO', 'J26']);
+
+export const recipeExamples = [
+  {
+    label: 'Archimedean & Catalan',
+    options: [
+      ['CsD', 'Canonical snub dodecahedron'],
+      ['CgD', 'Pentagonal hexecontahedron'],
+      ['CbD', 'Great rhombicosidodecahedron'],
+    ],
+  },
+  {
+    label: 'Geodesic & Goldberg',
+    options: [
+      ['Cdu3I', 'Goldberg GP(3,0) fullerene'],
+      ['Cdu(3,1)I', 'Chiral Goldberg GP(3,1) fullerene'],
+      ['Cdu(2,2)I', 'Class II Goldberg sphere'],
+    ],
+  },
+  {
+    label: 'Sculptural & hollow',
+    options: [
+      ['H(0.55,0.12)CbD', 'Hollow bevel-dodecahedron frame'],
+      ['n(6,0.35,0.45)cD', 'Hexagonal turret dodecahedron'],
+      ['k(5,-0.4)D', 'Star-dimpled dodecahedron'],
+      ['n(5,0.35,0.45)n(5,0.4,-0.3)D', 'Stepped pentagonal form'],
+    ],
+  },
+  {
+    label: 'Johnson examples',
+    options: [
+      ['Ck3J91', 'Canonical kis bilunabirotunda'],
+      ['CwJ84', 'Canonical whirled snub disphenoid'],
+      ['n5qJ72', 'Inset-quinto gyrate rhombicosidodecahedron'],
+    ],
+  },
+] as const;
+
+export const operationGroups = [
+  {
+    label: 'Core Conway operations',
+    options: [
+      ['a', 'Ambo'],
+      ['d', 'Dual'],
+      ['k(5,0.12)', 'Kis · 5-sided faces'],
+      ['g', 'Gyro'],
+      ['p', 'Propellor'],
+      ['c(0.45)', 'Chamfer'],
+      ['t', 'Truncate'],
+      ['o', 'Ortho'],
+      ['m', 'Meta'],
+      ['b', 'Bevel'],
+      ['s', 'Snub'],
+      ['r', 'Reflect'],
+      ['w', 'Whirl'],
+    ],
+  },
+  {
+    label: 'Extended operators',
+    options: [
+      ['n(0,0.48,-0.18)', 'Inset'],
+      ['x(0,0.28)', 'Extrude'],
+      ['l(0,0.5)', 'Loft'],
+      ['P', 'Perspectiva'],
+      ['q', 'Quinto'],
+      ['u(2,0)', 'Triangular subdivision'],
+      ['L', 'Lace'],
+      ['I', 'Join lace'],
+      ['K', 'Stake'],
+      ['H(0.52,0.15)', 'Hollow'],
+      ['Z', 'Triangulate'],
+      ['C(12,0)', 'Canonicalize · 12 iterations'],
+      ['S(24)', 'Symmetrize · 24 iterations'],
+      ['A(8)', 'Adjust · 8 iterations'],
+    ],
+  },
+] as const;
+
+export interface PolyhedronLibraryItem {
+  recipe: string;
+  label: string;
+}
+
+export interface PolyhedronLibraryGroup {
+  label: string;
+  items: PolyhedronLibraryItem[];
+}
+
+function dedupeGroup(
+  label: string,
+  options: readonly (readonly [string, string])[],
+  seen: Set<string>,
+): PolyhedronLibraryGroup {
+  return {
+    label,
+    items: options.flatMap(([recipe, itemLabel]) => {
+      if (seen.has(recipe)) return [];
+      seen.add(recipe);
+      return [{ recipe, label: itemLabel }];
+    }),
+  };
+}
+
+export function buildPolyhedronLibraryGroups(
+  activeRecipe: string,
+  activeName: string,
+): PolyhedronLibraryGroup[] {
+  const seen = new Set<string>();
+  const orderedSeedGroups = [
+    seedGroups[0],
+    ...seedGroups.slice(2),
+    seedGroups[7],
+    seedGroups[1],
+  ];
+  const groups = orderedSeedGroups.map(group => dedupeGroup(group.label, group.options, seen));
+  groups.push(...recipeExamples.map(group => dedupeGroup(group.label, group.options, seen)));
+  groups.push(...operationGroups.map(group => dedupeGroup(
+    `${group.label} · applied to cube`,
+    group.options.map(([operation, label]) => [`${operation}C`, `${label} · cube`] as const),
+    seen,
+  )));
+
+  const compactRecipe = activeRecipe.replace(/\s+/g, '');
+  if (compactRecipe && !seen.has(compactRecipe)) {
+    groups.unshift({
+      label: 'Current solid',
+      items: [{ recipe: compactRecipe, label: activeName || compactRecipe }],
+    });
+  }
+
+  return groups.filter(group => group.items.length > 0);
+}
+
+=== END FILE: artifacts/awl-suite/src/pages/surface-editor/polyhedronLibrary.ts ===
+
+=== FILE: artifacts/awl-suite/src/pages/surface-editor/polyhedronNet.ts | 14880 bytes | SHA-256 2719858ec8718c388a4e37496114b1d809fc5921a45dd113bbed581dbccf95bd ===
+import { earClipTriangulate } from './vendor/polyhedronisme/triangulate.js';
+
+export type Point2 = [number, number];
+
+export interface UnfoldedFace {
+  faceIndex: number;
+  vertexIds: number[];
+  points: Point2[];
+}
+
+export interface NetLine {
+  edgeKey: string;
+  a: Point2;
+  b: Point2;
+}
+
+export interface PolyhedronNetLayout {
+  faces: UnfoldedFace[];
+  foldLines: NetLine[];
+  cutLines: NetLine[];
+  bounds: { minX: number; minY: number; maxX: number; maxY: number };
+  overlappingPairs: number;
+}
+
+interface FaceEdge {
+  faceIndex: number;
+  a: number;
+  b: number;
+  key: string;
+}
+
+interface PlacedFace extends UnfoldedFace {
+  pointByVertex: Map<number, Point2>;
+  center: Point2;
+  triangles: Point2[][];
+}
+
+interface PlacementCandidate {
+  face: PlacedFace;
+  parentFace: number;
+  edgeKey: string;
+  overlapArea: number;
+  boundsGrowth: number;
+  boundsAspectRatio: number;
+}
+
+const MAX_UNFOLD_FACES = 240;
+const AREA_EPSILON = 1e-7;
+const EDGE_EPSILON = 1e-9;
+
+function edgeKey(a: number, b: number): string {
+  return a < b ? `${a}:${b}` : `${b}:${a}`;
+}
+
+function point3(vertices: Float32Array, index: number): [number, number, number] {
+  const offset = index * 3;
+  return [vertices[offset], vertices[offset + 1], vertices[offset + 2]];
+}
+
+function subtract3(a: number[], b: number[]): [number, number, number] {
+  return [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+}
+
+function dot3(a: number[], b: number[]): number {
+  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+}
+
+function cross3(a: number[], b: number[]): [number, number, number] {
+  return [
+    a[1] * b[2] - a[2] * b[1],
+    a[2] * b[0] - a[0] * b[2],
+    a[0] * b[1] - a[1] * b[0],
+  ];
+}
+
+function normalize3(value: number[]): [number, number, number] {
+  const length = Math.hypot(value[0], value[1], value[2]);
+  if (!Number.isFinite(length) || length < EDGE_EPSILON) {
+    throw new Error('A face has a degenerate edge and cannot be unfolded.');
+  }
+  return [value[0] / length, value[1] / length, value[2] / length];
+}
+
+function newellNormal(vertices: Float32Array, face: number[]): [number, number, number] {
+  let nx = 0;
+  let ny = 0;
+  let nz = 0;
+  for (let index = 0; index < face.length; index += 1) {
+    const current = point3(vertices, face[index]);
+    const next = point3(vertices, face[(index + 1) % face.length]);
+    nx += (current[1] - next[1]) * (current[2] + next[2]);
+    ny += (current[2] - next[2]) * (current[0] + next[0]);
+    nz += (current[0] - next[0]) * (current[1] + next[1]);
+  }
+  return normalize3([nx, ny, nz]);
+}
+
+function faceCoordinatesFromEdge(
+  vertices: Float32Array,
+  face: number[],
+  edgeA: number,
+  edgeB: number,
+): { points: Point2[]; center: Point2; edgeLength: number } {
+  const origin = point3(vertices, edgeA);
+  const edgeVector = subtract3(point3(vertices, edgeB), origin);
+  const edgeLength = Math.hypot(...edgeVector);
+  if (edgeLength < EDGE_EPSILON) throw new Error('A face contains a zero-length edge.');
+  const axisX = normalize3(edgeVector);
+  const normal = newellNormal(vertices, face);
+  const axisY = normalize3(cross3(normal, axisX));
+  const points = face.map(index => {
+    const relative = subtract3(point3(vertices, index), origin);
+    return [dot3(relative, axisX), dot3(relative, axisY)] as Point2;
+  });
+  return {
+    points,
+    center: [
+      points.reduce((sum, point) => sum + point[0], 0) / points.length,
+      points.reduce((sum, point) => sum + point[1], 0) / points.length,
+    ],
+    edgeLength,
+  };
+}
+
+function signedArea(ring: Point2[]): number {
+  let area = 0;
+  for (let index = 0; index < ring.length; index += 1) {
+    const next = ring[(index + 1) % ring.length];
+    area += ring[index][0] * next[1] - next[0] * ring[index][1];
+  }
+  return area / 2;
+}
+
+function boundsOfFaces(faces: Iterable<UnfoldedFace>): PolyhedronNetLayout['bounds'] {
+  const bounds = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+  for (const face of Array.from(faces)) {
+    for (const [x, y] of face.points) {
+      bounds.minX = Math.min(bounds.minX, x);
+      bounds.minY = Math.min(bounds.minY, y);
+      bounds.maxX = Math.max(bounds.maxX, x);
+      bounds.maxY = Math.max(bounds.maxY, y);
+    }
+  }
+  return bounds;
+}
+
+function boundingBoxArea(faces: Iterable<UnfoldedFace>): number {
+  const bounds = boundsOfFaces(faces);
+  if (!Number.isFinite(bounds.minX)) return 0;
+  return Math.max(0, bounds.maxX - bounds.minX) * Math.max(0, bounds.maxY - bounds.minY);
+}
+
+function boundingBoxAspectRatio(faces: Iterable<UnfoldedFace>): number {
+  const bounds = boundsOfFaces(faces);
+  if (!Number.isFinite(bounds.minX)) return 1;
+  const width = Math.max(EDGE_EPSILON, bounds.maxX - bounds.minX);
+  const height = Math.max(EDGE_EPSILON, bounds.maxY - bounds.minY);
+  return Math.max(width, height) / Math.min(width, height);
+}
+
+function placeFaceAcrossEdge(
+  vertices: Float32Array,
+  childFaceIndex: number,
+  faces: number[][],
+  edge: FaceEdge,
+  parent: PlacedFace,
+): PlacedFace {
+  const targetA = parent.pointByVertex.get(edge.a);
+  const targetB = parent.pointByVertex.get(edge.b);
+  if (!targetA || !targetB) throw new Error('The shared edge is missing from the current net.');
+
+  const local = faceCoordinatesFromEdge(vertices, faces[childFaceIndex], edge.a, edge.b);
+  const direction: Point2 = [
+    (targetB[0] - targetA[0]) / local.edgeLength,
+    (targetB[1] - targetA[1]) / local.edgeLength,
+  ];
+  const perpendicular: Point2 = [-direction[1], direction[0]];
+  const parentSide = Math.sign(
+    direction[0] * (parent.center[1] - targetA[1])
+      - direction[1] * (parent.center[0] - targetA[0]),
+  ) || 1;
+  const childSide = Math.sign(local.center[1]) || 1;
+  const sideMultiplier = -parentSide / childSide;
+  const points = local.points.map(([x, y]) => [
+    targetA[0] + direction[0] * x + perpendicular[0] * y * sideMultiplier,
+    targetA[1] + direction[1] * x + perpendicular[1] * y * sideMultiplier,
+  ] as Point2);
+  const pointByVertex = new Map<number, Point2>();
+  faces[childFaceIndex].forEach((vertexId, index) => pointByVertex.set(vertexId, points[index]));
+  const triangles = triangulateFace(points);
+  return {
+    faceIndex: childFaceIndex,
+    vertexIds: faces[childFaceIndex],
+    points,
+    pointByVertex,
+    center: [
+      points.reduce((sum, point) => sum + point[0], 0) / points.length,
+      points.reduce((sum, point) => sum + point[1], 0) / points.length,
+    ],
+    triangles,
+  };
+}
+
+function faceSurfaceArea(vertices: Float32Array, face: number[]): number {
+  const local = faceCoordinatesFromEdge(vertices, face, face[0], face[1]);
+  return Math.abs(signedArea(local.points));
+}
+
+function triangulateFace(points: Point2[]): Point2[][] {
+  const indices = earClipTriangulate(points);
+  if (indices.length !== points.length - 2) {
+    throw new Error('A face could not be triangulated for net overlap checking.');
+  }
+  return indices.map((triangle: number[]) => triangle.map(index => points[index]));
+}
+
+function cross2(a: Point2, b: Point2, point: Point2): number {
+  return (b[0] - a[0]) * (point[1] - a[1]) - (b[1] - a[1]) * (point[0] - a[0]);
+}
+
+function lineIntersection(start: Point2, end: Point2, a: Point2, b: Point2): Point2 {
+  const dx = end[0] - start[0];
+  const dy = end[1] - start[1];
+  const ex = b[0] - a[0];
+  const ey = b[1] - a[1];
+  const denominator = dx * ey - dy * ex;
+  if (Math.abs(denominator) < EDGE_EPSILON) return end;
+  const t = ((a[0] - start[0]) * ey - (a[1] - start[1]) * ex) / denominator;
+  return [start[0] + dx * t, start[1] + dy * t];
+}
+
+function intersectTriangles(subject: Point2[], clip: Point2[]): number {
+  let output = subject.map(point => [point[0], point[1]] as Point2);
+  const winding = Math.sign(signedArea(clip)) || 1;
+  for (let edgeIndex = 0; edgeIndex < clip.length; edgeIndex += 1) {
+    const a = clip[edgeIndex];
+    const b = clip[(edgeIndex + 1) % clip.length];
+    const input = output;
+    output = [];
+    if (!input.length) break;
+    let start = input[input.length - 1];
+    let startInside = winding * cross2(a, b, start) >= -AREA_EPSILON;
+    for (const end of input) {
+      const endInside = winding * cross2(a, b, end) >= -AREA_EPSILON;
+      if (endInside !== startInside) output.push(lineIntersection(start, end, a, b));
+      if (endInside) output.push(end);
+      start = end;
+      startInside = endInside;
+    }
+  }
+  return output.length >= 3 ? Math.abs(signedArea(output)) : 0;
+}
+
+function triangleBoundsOverlap(first: Point2[], second: Point2[]): boolean {
+  const a = boundsOfFaces([{ faceIndex: 0, vertexIds: [], points: first }]);
+  const b = boundsOfFaces([{ faceIndex: 0, vertexIds: [], points: second }]);
+  return !(
+    a.maxX <= b.minX + AREA_EPSILON
+    || b.maxX <= a.minX + AREA_EPSILON
+    || a.maxY <= b.minY + AREA_EPSILON
+    || b.maxY <= a.minY + AREA_EPSILON
+  );
+}
+
+function intersectionArea(first: PlacedFace, second: PlacedFace): number {
+  let area = 0;
+  for (const firstTriangle of first.triangles) {
+    for (const secondTriangle of second.triangles) {
+      if (triangleBoundsOverlap(firstTriangle, secondTriangle)) {
+        area += intersectTriangles(firstTriangle, secondTriangle);
+      }
+    }
+  }
+  return area;
+}
+
+function buildAdjacency(faces: number[][]): Map<number, FaceEdge[]> {
+  const edges = new Map<string, FaceEdge[]>();
+  faces.forEach((face, faceIndex) => {
+    for (let index = 0; index < face.length; index += 1) {
+      const a = face[index];
+      const b = face[(index + 1) % face.length];
+      const key = edgeKey(a, b);
+      const list = edges.get(key) ?? [];
+      list.push({ faceIndex, a, b, key });
+      edges.set(key, list);
+    }
+  });
+
+  const adjacency = new Map<number, FaceEdge[]>();
+  for (const [key, connected] of Array.from(edges.entries())) {
+    for (const edge of connected) {
+      const neighbors = adjacency.get(edge.faceIndex) ?? [];
+      for (const other of connected) {
+        if (other.faceIndex !== edge.faceIndex) {
+          neighbors.push({ ...edge, faceIndex: other.faceIndex, key });
+          break;
+        }
+      }
+      adjacency.set(edge.faceIndex, neighbors);
+    }
+  }
+  return adjacency;
+}
+
+function overlapAgainstPlaced(candidate: PlacedFace, placed: PlacedFace[]): number {
+  return placed.reduce((sum, other) => sum + intersectionArea(candidate, other), 0);
+}
+
+function compareCandidates(a: PlacementCandidate, b: PlacementCandidate): number {
+  const overlapDelta = a.overlapArea - b.overlapArea;
+  if (Math.abs(overlapDelta) > AREA_EPSILON) return overlapDelta;
+  const aspectDelta = a.boundsAspectRatio - b.boundsAspectRatio;
+  if (Math.abs(aspectDelta) > 1e-6) return aspectDelta;
+  const boundsDelta = a.boundsGrowth - b.boundsGrowth;
+  if (Math.abs(boundsDelta) > AREA_EPSILON) return boundsDelta;
+  return a.face.faceIndex - b.face.faceIndex || a.parentFace - b.parentFace;
+}
+
+/**
+ * Unfold a closed polyhedron into a connected 2D net. A deterministic greedy
+ * spanning-tree search prefers placements with no interior overlap, then the
+ * smallest added bounding-box area. Edges not in the tree are cut edges.
+ */
+export function buildPolyhedronNetLayout(
+  vertices: Float32Array,
+  faces: number[][],
+): PolyhedronNetLayout {
+  if (!faces.length || !vertices.length) throw new Error('Choose a polyhedron before unfolding a net.');
+  if (faces.length > MAX_UNFOLD_FACES) {
+    throw new Error(`Net unfolding is limited to ${MAX_UNFOLD_FACES} faces. Simplify the recipe first.`);
+  }
+  faces.forEach((face, index) => {
+    if (face.length < 3 || face.some(vertex => vertex * 3 + 2 >= vertices.length)) {
+      throw new Error(`Face ${index + 1} has invalid vertices and cannot be unfolded.`);
+    }
+  });
+
+  const rootFaceIndex = faces
+    .map((face, index) => ({ index, area: faceSurfaceArea(vertices, face) }))
+    .sort((a, b) => b.area - a.area || a.index - b.index)[0].index;
+  const rootLocal = faceCoordinatesFromEdge(vertices, faces[rootFaceIndex], faces[rootFaceIndex][0], faces[rootFaceIndex][1]);
+  const rootPoints = rootLocal.points.map(point => [point[0], point[1]] as Point2);
+  const rootPointByVertex = new Map<number, Point2>();
+  faces[rootFaceIndex].forEach((vertexId, index) => rootPointByVertex.set(vertexId, rootPoints[index]));
+  const root: PlacedFace = {
+    faceIndex: rootFaceIndex,
+    vertexIds: faces[rootFaceIndex],
+    points: rootPoints,
+    pointByVertex: rootPointByVertex,
+    center: rootLocal.center,
+    triangles: triangulateFace(rootPoints),
+  };
+
+  const adjacency = buildAdjacency(faces);
+  const placed = new Map<number, PlacedFace>([[rootFaceIndex, root]]);
+  const treeEdges = new Set<string>();
+  let overlappingPairs = 0;
+
+  while (placed.size < faces.length) {
+    const candidates: PlacementCandidate[] = [];
+    for (let faceIndex = 0; faceIndex < faces.length; faceIndex += 1) {
+      if (placed.has(faceIndex)) continue;
+      for (const edge of adjacency.get(faceIndex) ?? []) {
+        const parent = placed.get(edge.faceIndex);
+        if (!parent) continue;
+        const candidate = placeFaceAcrossEdge(vertices, faceIndex, faces, edge, parent);
+        const placedFaces = Array.from(placed.values());
+        const overlapArea = overlapAgainstPlaced(candidate, placedFaces);
+        const oldBounds = boundingBoxArea(placedFaces);
+        const boundsGrowth = boundingBoxArea([...placedFaces, candidate]) - oldBounds;
+        const boundsAspectRatio = boundingBoxAspectRatio([...placedFaces, candidate]);
+        candidates.push({
+          face: candidate,
+          parentFace: edge.faceIndex,
+          edgeKey: edge.key,
+          overlapArea,
+          boundsGrowth,
+          boundsAspectRatio,
+        });
+      }
+    }
+    if (!candidates.length) {
+      throw new Error('These faces are not connected by shared edges, so a single net cannot be formed.');
+    }
+    candidates.sort(compareCandidates);
+    const chosen = candidates[0];
+    if (chosen.overlapArea > AREA_EPSILON) overlappingPairs += 1;
+    placed.set(chosen.face.faceIndex, chosen.face);
+    treeEdges.add(chosen.edgeKey);
+  }
+
+  const unfoldedFaces = Array.from(placed.values()).sort((a, b) => a.faceIndex - b.faceIndex);
+  const foldLines: NetLine[] = [];
+  const cutLines: NetLine[] = [];
+  for (const face of unfoldedFaces) {
+    for (let index = 0; index < face.points.length; index += 1) {
+      const a = face.points[index];
+      const b = face.points[(index + 1) % face.points.length];
+      const key = edgeKey(face.vertexIds[index], face.vertexIds[(index + 1) % face.vertexIds.length]);
+      if (treeEdges.has(key)) {
+        if (!foldLines.some(line => line.edgeKey === key)) foldLines.push({ edgeKey: key, a, b });
+      } else {
+        cutLines.push({ edgeKey: key, a, b });
+      }
+    }
+  }
+
+  return {
+    faces: unfoldedFaces.map(({ faceIndex, vertexIds, points }) => ({ faceIndex, vertexIds, points })),
+    foldLines,
+    cutLines,
+    bounds: boundsOfFaces(unfoldedFaces),
+    overlappingPairs,
+  };
+}
+
+=== END FILE: artifacts/awl-suite/src/pages/surface-editor/polyhedronNet.ts ===
+
+=== FILE: artifacts/awl-suite/src/pages/surface-editor/polyhedronPhysics.ts | 679 bytes | SHA-256 989ebb0fbf21c297848c5de310bc0d6537f0e9788c36804c53fc581259015e15 ===
+export interface AxisStretch {
+  x: number;
+  y: number;
+  z: number;
+}
+
+/** Return local-space vertices scaled on the same axes as the rendered solid. */
+export function scalePolyhedronVertices(
+  vertices: Float32Array,
+  stretch: AxisStretch,
+): Float32Array {
+  if (vertices.length % 3 !== 0) {
+    throw new Error('Polyhedron vertices must be supplied as XYZ triples.');
+  }
+  const scaled = new Float32Array(vertices.length);
+  for (let index = 0; index < vertices.length; index += 3) {
+    scaled[index] = vertices[index] * stretch.x;
+    scaled[index + 1] = vertices[index + 1] * stretch.y;
+    scaled[index + 2] = vertices[index + 2] * stretch.z;
+  }
+  return scaled;
+}
+
+=== END FILE: artifacts/awl-suite/src/pages/surface-editor/polyhedronPhysics.ts ===
+
+=== FILE: artifacts/awl-suite/src/pages/surface-editor/scenePhysics.ts | 5804 bytes | SHA-256 7142bc9113cc8046dc92382a21f067b725760b8734738046b6e2b4426a8475b1 ===
+import type { Collider, RigidBody } from '@dimforge/rapier3d-compat';
+import { minimumImageDelta, type SceneVolume } from './sceneVolume';
+
+export interface PeriodicBody {
+  body: RigidBody;
+  collider: Collider;
+  collisionRadius?: number;
+}
+
+export interface PhysicsPosition {
+  x: number;
+  y: number;
+  z: number;
+}
+
+export type PeriodicImageOffsets = (
+  firstPosition: PhysicsPosition,
+  secondPosition: PhysicsPosition,
+) => PhysicsPosition[];
+
+/**
+ * Rapier handles contacts in the central cell. Resolve only contacts across an
+ * opposite cell boundary here, using the actual convex hulls rather than spheres.
+ * Copies remain drawings; they never become extra simulated bodies.
+ */
+export function resolvePeriodicContacts(entries: PeriodicBody[], volume: SceneVolume): number {
+  let contacts = 0;
+  for (let a = 0; a < entries.length; a++) for (let b = a + 1; b < entries.length; b++) {
+    const first = entries[a], second = entries[b];
+    const pA = first.body.translation(), pB = second.body.translation();
+    const delta = { x: pB.x - pA.x, y: pB.y - pA.y, z: pB.z - pA.z };
+    const nearest = {
+      x: minimumImageDelta(delta.x, volume.width),
+      y: minimumImageDelta(delta.y, volume.height),
+      z: minimumImageDelta(delta.z, volume.depth),
+    };
+    if (Math.abs(nearest.x - delta.x) + Math.abs(nearest.y - delta.y)
+      + Math.abs(nearest.z - delta.z) < 1e-6) continue;
+    const reach = (first.collisionRadius ?? Infinity) + (second.collisionRadius ?? Infinity);
+    if (nearest.x ** 2 + nearest.y ** 2 + nearest.z ** 2 > reach * reach) continue;
+    const shifted = { x: pA.x + nearest.x, y: pA.y + nearest.y, z: pA.z + nearest.z };
+    const contact = first.collider.contactShape(second.collider.shape, shifted, second.body.rotation(), 0);
+    if (!contact || contact.distance >= -1e-5) continue;
+    const inverseA = first.body.invMass(), inverseB = second.body.invMass();
+    const inverseSum = inverseA + inverseB;
+    if (inverseSum <= 0) continue;
+    const normal = contact.normal1;
+    const correction = Math.max(0, -contact.distance - 0.0001) * 0.85;
+    const moveA = correction * inverseA / inverseSum;
+    const moveB = correction * inverseB / inverseSum;
+    first.body.setTranslation({
+      x: pA.x - normal.x * moveA, y: pA.y - normal.y * moveA, z: pA.z - normal.z * moveA,
+    }, true);
+    second.body.setTranslation({
+      x: pB.x + normal.x * moveB, y: pB.y + normal.y * moveB, z: pB.z + normal.z * moveB,
+    }, true);
+    const vA = first.body.linvel(), vB = second.body.linvel();
+    const closing = (vB.x - vA.x) * normal.x
+      + (vB.y - vA.y) * normal.y + (vB.z - vA.z) * normal.z;
+    if (closing < 0) {
+      const impulse = -(1 + 0.42) * closing / inverseSum;
+      first.body.applyImpulse({
+        x: -normal.x * impulse, y: -normal.y * impulse, z: -normal.z * impulse,
+      }, true);
+      second.body.applyImpulse({
+        x: normal.x * impulse, y: normal.y * impulse, z: normal.z * impulse,
+      }, true);
+    }
+    contacts++;
+  }
+  return contacts;
+}
+
+/**
+ * Resolve contacts against the eight neighboring images of a 2D canvas torus.
+ * The renderer supplies camera-plane offsets, so depth is never periodic. The
+ * additional images are collision queries only; each object remains one body.
+ */
+export function resolveCanvasPeriodicContacts(
+  entries: PeriodicBody[],
+  getImageOffsets: PeriodicImageOffsets,
+): number {
+  let contacts = 0;
+  for (let a = 0; a < entries.length; a++) for (let b = a + 1; b < entries.length; b++) {
+    const first = entries[a], second = entries[b];
+    const pA = first.body.translation();
+    const pB = second.body.translation();
+    const offsets = getImageOffsets(pA, pB);
+    let best: {
+      contact: NonNullable<ReturnType<Collider['contactShape']>>;
+    } | null = null;
+    const reach = (first.collisionRadius ?? Infinity) + (second.collisionRadius ?? Infinity);
+    for (const offset of offsets) {
+      const shifted = {
+        x: pB.x + offset.x,
+        y: pB.y + offset.y,
+        z: pB.z + offset.z,
+      };
+      const dx = shifted.x - pA.x;
+      const dy = shifted.y - pA.y;
+      const dz = shifted.z - pA.z;
+      if (dx * dx + dy * dy + dz * dz > reach * reach) continue;
+      const contact = first.collider.contactShape(
+        second.collider.shape,
+        shifted,
+        second.body.rotation(),
+        0,
+      );
+      if (!contact || contact.distance >= -1e-5) continue;
+      if (!best || contact.distance < best.contact.distance) best = { contact };
+    }
+    if (!best) continue;
+
+    const inverseA = first.body.invMass(), inverseB = second.body.invMass();
+    const inverseSum = inverseA + inverseB;
+    if (inverseSum <= 0) continue;
+    const { normal1: normal } = best.contact;
+    const correction = Math.max(0, -best.contact.distance - 0.0001) * 0.85;
+    const moveA = correction * inverseA / inverseSum;
+    const moveB = correction * inverseB / inverseSum;
+    first.body.setTranslation({
+      x: pA.x - normal.x * moveA,
+      y: pA.y - normal.y * moveA,
+      z: pA.z - normal.z * moveA,
+    }, true);
+    second.body.setTranslation({
+      x: pB.x + normal.x * moveB,
+      y: pB.y + normal.y * moveB,
+      z: pB.z + normal.z * moveB,
+    }, true);
+
+    const vA = first.body.linvel(), vB = second.body.linvel();
+    const closing = (vB.x - vA.x) * normal.x
+      + (vB.y - vA.y) * normal.y
+      + (vB.z - vA.z) * normal.z;
+    if (closing < 0) {
+      const impulse = -(1 + 0.42) * closing / inverseSum;
+      first.body.applyImpulse({
+        x: -normal.x * impulse,
+        y: -normal.y * impulse,
+        z: -normal.z * impulse,
+      }, true);
+      second.body.applyImpulse({
+        x: normal.x * impulse,
+        y: normal.y * impulse,
+        z: normal.z * impulse,
+      }, true);
+    }
+    contacts++;
+  }
+  return contacts;
+}
+
+=== END FILE: artifacts/awl-suite/src/pages/surface-editor/scenePhysics.ts ===
+
+=== FILE: artifacts/awl-suite/src/pages/surface-editor/sceneVolume.ts | 3584 bytes | SHA-256 b8948fc7b713f08bbfcac0d83baad87ab2d4cb9d452acc64f90409b95c1afb28 ===
+import type { StagedPolyhedron } from './objectSelection';
+
+export interface SceneVolume {
+  width: number;
+  height: number;
+  depth: number;
+}
+
+export interface BodySizeSettings {
+  overallPercent: number;
+  variationPercent: number;
+  minimumPercent: number;
+  maximumPercent: number;
+  seed: number;
+}
+
+export const GOLDEN_RATIO = (1 + Math.sqrt(5)) / 2;
+export const SCENE_BASE_HEIGHT = 5.2;
+export const MAX_SCENE_SPEED = 3.2;
+export const MAX_SCENE_OBJECT_SIZE_PERCENT = 1600;
+export const MAX_SCENE_BODY_SIZE_FACTOR = 16;
+export const MIN_COLLISION_FOOTPRINT_PERCENT = 5;
+export const MAX_COLLISION_FOOTPRINT_PERCENT = 400;
+
+export function getSceneVolume(aspect: number, height = SCENE_BASE_HEIGHT): SceneVolume {
+  const safeHeight = Math.max(0.1, Number.isFinite(height) ? height : SCENE_BASE_HEIGHT);
+  const safeAspect = Math.max(0.1, Math.min(4, Number.isFinite(aspect) ? aspect : 16 / 9));
+  return { width: safeHeight * safeAspect, height: safeHeight, depth: safeHeight * GOLDEN_RATIO };
+}
+
+export function wrapCoordinate(value: number, extent: number): number {
+  const half = Math.max(1e-6, extent * 0.5);
+  return ((((value + half) % (2 * half)) + 2 * half) % (2 * half)) - half;
+}
+
+export function minimumImageDelta(delta: number, extent: number): number {
+  const period = Math.max(1e-6, extent);
+  return delta - Math.round(delta / period) * period;
+}
+
+/** Keep the middle of the gravity slider gentle; reserve full strength for its ends. */
+export function gravityFromPercent(percent: number): number {
+  const normalized = Math.max(-100, Math.min(100, percent)) / 100;
+  return Math.sign(normalized) * normalized * normalized * 9.81;
+}
+
+/** Reduce near-field force sharply so the slider has useful fine control. */
+export function interactionForceMagnitude(percent: number, distanceSquared: number): number {
+  const normalized = Math.max(-100, Math.min(100, percent)) / 100;
+  const softStrength = normalized * Math.abs(normalized);
+  return Math.min(0.42, Math.abs(softStrength) * 0.3 / (Math.max(0, distanceSquared) + 0.4));
+}
+
+function hashUnit(seed: number, recipe: string, instance: number): number {
+  let hash = (seed ^ (instance * 0x9e3779b9)) >>> 0;
+  for (let index = 0; index < recipe.length; index++) {
+    hash = Math.imul(hash ^ recipe.charCodeAt(index), 16777619) >>> 0;
+  }
+  hash ^= hash >>> 16;
+  hash = Math.imul(hash, 0x7feb352d) >>> 0;
+  hash ^= hash >>> 15;
+  hash = Math.imul(hash, 0x846ca68b) >>> 0;
+  hash ^= hash >>> 16;
+  return (hash >>> 0) / 0xffffffff;
+}
+
+/** Stable per-body size factors; rerolling changes the seed, not frame-to-frame sizes. */
+export function makeBodySizeFactors(
+  selection: StagedPolyhedron[],
+  settings: BodySizeSettings,
+): number[] {
+  const min = Math.max(10, Math.min(300, Math.min(settings.minimumPercent, settings.maximumPercent))) / 100;
+  const max = Math.max(10, Math.min(400, Math.max(settings.minimumPercent, settings.maximumPercent))) / 100;
+  const variation = Math.max(0, Math.min(100, settings.variationPercent)) / 100;
+  const overall = Math.max(10, Math.min(MAX_SCENE_OBJECT_SIZE_PERCENT, settings.overallPercent)) / 100;
+  const factors: number[] = [];
+  for (const item of selection) {
+    const count = Math.max(0, Math.min(200, Math.round(item.count)));
+    for (let instance = 0; instance < count; instance++) {
+      const randomScale = min + (max - min) * hashUnit(settings.seed, item.recipe, instance);
+      factors.push(Math.max(
+        0.01,
+        Math.min(MAX_SCENE_BODY_SIZE_FACTOR, overall * (1 + (randomScale - 1) * variation)),
+      ));
+    }
+  }
+  return factors;
+}
+
+=== END FILE: artifacts/awl-suite/src/pages/surface-editor/sceneVolume.ts ===
+
+=== FILE: artifacts/awl-suite/src/pages/surface-editor/space-filling.ts | 904 bytes | SHA-256 a08991678756bf6934fa099063aa1e9f3ea7d64bad444fb170d50101a8a96a72 ===
+export const TETRA_OCTA_HONEYCOMB_RECIPE = '@spacefill/tetra-octa';
+export const STATIC_SPACE_TILING_RECIPES = ['C', 'daC', 'tO'] as const;
+export const FACE_SHARED_CLUSTER_RECIPES = ['D'] as const;
+
+export type StaticSpaceTilingRecipe = (typeof STATIC_SPACE_TILING_RECIPES)[number];
+export type FaceSharedClusterRecipe = (typeof FACE_SHARED_CLUSTER_RECIPES)[number];
+
+export function isStaticSpaceTilingRecipe(recipe: string): recipe is StaticSpaceTilingRecipe {
+  return (STATIC_SPACE_TILING_RECIPES as readonly string[]).includes(recipe.replace(/\s+/g, ''));
+}
+
+export function isFaceSharedClusterRecipe(recipe: string): recipe is FaceSharedClusterRecipe {
+  return (FACE_SHARED_CLUSTER_RECIPES as readonly string[]).includes(recipe.replace(/\s+/g, ''));
+}
+
+export function isSpaceFillingAssemblyRecipe(recipe: string): boolean {
+  return recipe.replace(/\s+/g, '') === TETRA_OCTA_HONEYCOMB_RECIPE;
+}
+
+=== END FILE: artifacts/awl-suite/src/pages/surface-editor/space-filling.ts ===
+
+=== FILE: artifacts/awl-suite/src/pages/surface-editor/studio-history.ts | 918 bytes | SHA-256 415711662355f48b2861ac5cfb8fc1b043ff413c2cf6725fb95c1ea82665ffd8 ===
+export class StudioHistory<T> {
+  private past: T[] = [];
+  private future: T[] = [];
+
+  constructor(
+    private readonly equals: (left: T, right: T) => boolean,
+    private readonly limit = 2,
+  ) {}
+
+  get canUndo() { return this.past.length > 0; }
+  get canRedo() { return this.future.length > 0; }
+
+  commit(before: T, after: T) {
+    if (this.equals(before, after)) return;
+    this.past.push(before);
+    if (this.past.length > this.limit) this.past.shift();
+    this.future = [];
+  }
+
+  undo(current: T): T | null {
+    const previous = this.past.pop();
+    if (!previous) return null;
+    this.future.push(current);
+    if (this.future.length > this.limit) this.future.shift();
+    return previous;
+  }
+
+  redo(current: T): T | null {
+    const next = this.future.pop();
+    if (!next) return null;
+    this.past.push(current);
+    if (this.past.length > this.limit) this.past.shift();
+    return next;
+  }
+}
+
+=== END FILE: artifacts/awl-suite/src/pages/surface-editor/studio-history.ts ===
+
+=== FILE: artifacts/awl-suite/src/pages/surface-editor/surfaceMath.ts | 7453 bytes | SHA-256 6f50f410b55d8062e3a3825a9941e09da8ad0e99be034c8f5422e415db482e5b ===
+export type SurfaceKind = 'dini' | 'pseudosphere' | 'klein';
+export type Vec3Tuple = [number, number, number];
+
+export interface SurfaceParameters {
+  pitch: number;
+  revolutions: number;
+  vMin: number;
+  vMax: number;
+}
+
+export interface SurfaceSample {
+  position: Vec3Tuple;
+  du: Vec3Tuple;
+  dv: Vec3Tuple;
+}
+
+export interface BranchFrame {
+  depth: number;
+  parentIndex: number;
+  scale: number;
+  position: Vec3Tuple;
+  tangent: Vec3Tuple;
+  bitangent: Vec3Tuple;
+  normal: Vec3Tuple;
+}
+
+const TAU = Math.PI * 2;
+const DIFFERENCE_STEP = 0.0001;
+const BRANCH_PATCH_LIMIT = 32;
+
+function clamp(value: number, low: number, high: number): number {
+  return Math.max(low, Math.min(high, value));
+}
+
+function finiteTuple(value: Vec3Tuple): Vec3Tuple {
+  return value.map(component => Number.isFinite(component) ? component : 0) as Vec3Tuple;
+}
+
+/** Evaluate an independently implemented surface formula in its native parameter space. */
+export function evaluateSurface(
+  kind: SurfaceKind,
+  u: number,
+  v: number,
+  pitch = 0.2,
+): Vec3Tuple {
+  if (kind === 'dini') {
+    const safeV = clamp(v, 0.025, Math.PI - 0.025);
+    const radial = Math.sin(safeV);
+    return finiteTuple([
+      Math.cos(u) * radial,
+      Math.sin(u) * radial,
+      Math.cos(safeV) + Math.log(Math.tan(safeV / 2)) + pitch * u,
+    ]);
+  }
+
+  if (kind === 'pseudosphere') {
+    const safeV = clamp(v, 0, 7);
+    const radius = 1 / Math.cosh(safeV);
+    return finiteTuple([
+      radius * Math.cos(u),
+      radius * Math.sin(u),
+      safeV - Math.tanh(safeV),
+    ]);
+  }
+
+  // Standard figure-eight immersion of the Klein bottle. Its self-intersection
+  // is an expected property of this 3D representation.
+  const radial = 2 + Math.cos(u / 2) * Math.sin(v) - Math.sin(u / 2) * Math.sin(2 * v);
+  return finiteTuple([
+    radial * Math.cos(u),
+    radial * Math.sin(u),
+    Math.sin(u / 2) * Math.sin(v) + Math.cos(u / 2) * Math.sin(2 * v),
+  ]);
+}
+
+export function surfaceParameterBounds(
+  kind: SurfaceKind,
+  parameters: SurfaceParameters,
+): { uMin: number; uMax: number; vMin: number; vMax: number } {
+  const revolutions = clamp(parameters.revolutions, 0.25, 8);
+  const uMax = TAU * revolutions;
+  let vMin = parameters.vMin;
+  let vMax = parameters.vMax;
+
+  if (kind === 'dini') {
+    vMin = clamp(vMin, 0.025, 1.5);
+    vMax = clamp(vMax, vMin + 0.1, Math.PI - 0.025);
+  } else if (kind === 'pseudosphere') {
+    vMin = clamp(vMin, 0, 3.4);
+    vMax = clamp(vMax, vMin + 0.1, 7);
+  } else {
+    vMin = clamp(vMin, 0, TAU - 0.1);
+    vMax = clamp(vMax, vMin + 0.1, TAU);
+  }
+
+  return { uMin: 0, uMax, vMin, vMax };
+}
+
+function normalize(vector: Vec3Tuple, fallback: Vec3Tuple): Vec3Tuple {
+  const magnitude = Math.hypot(...vector);
+  if (!Number.isFinite(magnitude) || magnitude < 1e-9) return fallback;
+  return vector.map(component => component / magnitude) as Vec3Tuple;
+}
+
+function cross(a: Vec3Tuple, b: Vec3Tuple): Vec3Tuple {
+  return [
+    a[1] * b[2] - a[2] * b[1],
+    a[2] * b[0] - a[0] * b[2],
+    a[0] * b[1] - a[1] * b[0],
+  ];
+}
+
+export function sampleSurface(
+  kind: SurfaceKind,
+  u: number,
+  v: number,
+  pitch = 0.2,
+): SurfaceSample {
+  const position = evaluateSurface(kind, u, v, pitch);
+  const beforeU = evaluateSurface(kind, u - DIFFERENCE_STEP, v, pitch);
+  const afterU = evaluateSurface(kind, u + DIFFERENCE_STEP, v, pitch);
+  const beforeV = evaluateSurface(kind, u, v - DIFFERENCE_STEP, pitch);
+  const afterV = evaluateSurface(kind, u, v + DIFFERENCE_STEP, pitch);
+  const inverseStep = 1 / (2 * DIFFERENCE_STEP);
+  const du = finiteTuple(afterU.map((value, index) =>
+    (value - beforeU[index]) * inverseStep,
+  ) as Vec3Tuple);
+  const dv = finiteTuple(afterV.map((value, index) =>
+    (value - beforeV[index]) * inverseStep,
+  ) as Vec3Tuple);
+  return { position, du, dv };
+}
+
+function makeBranchFrame(
+  kind: SurfaceKind,
+  u: number,
+  v: number,
+  pitch: number,
+  depth: number,
+  parentIndex: number,
+  parent: BranchFrame | null,
+  center: Vec3Tuple,
+): BranchFrame {
+  const sample = sampleSurface(kind, u, v, pitch);
+  const localTangent = normalize(sample.du, [1, 0, 0]);
+  let localNormal = normalize(cross(sample.du, sample.dv), [0, 0, 1]);
+  let localBitangent = normalize(cross(localNormal, localTangent), [0, 1, 0]);
+  localNormal = normalize(cross(localTangent, localBitangent), localNormal);
+  const axes = parent
+    ? [parent.tangent, parent.bitangent, parent.normal] as const
+    : [[1, 0, 0], [0, 1, 0], [0, 0, 1]] as const;
+  const parentScale = parent?.scale ?? 1;
+  const transform = (vector: Vec3Tuple): Vec3Tuple => [
+    axes[0][0] * vector[0] + axes[1][0] * vector[1] + axes[2][0] * vector[2],
+    axes[0][1] * vector[0] + axes[1][1] * vector[1] + axes[2][1] * vector[2],
+    axes[0][2] * vector[0] + axes[1][2] * vector[1] + axes[2][2] * vector[2],
+  ];
+  const localPosition: Vec3Tuple = [
+    sample.position[0] - center[0],
+    sample.position[1] - center[1],
+    sample.position[2] - center[2],
+  ];
+  const transformedPosition = transform(localPosition);
+  const parentPosition = parent?.position ?? [0, 0, 0];
+  const tangent = normalize(transform(localTangent), [1, 0, 0]);
+  const bitangentCandidate = normalize(transform(localBitangent), [0, 1, 0]);
+  const normal = normalize(cross(tangent, bitangentCandidate), [0, 0, 1]);
+  const bitangent = normalize(cross(normal, tangent), bitangentCandidate);
+  const scale = parentScale * 0.38;
+  return {
+    depth,
+    parentIndex,
+    scale,
+    position: [
+      parentPosition[0] + transformedPosition[0] * parentScale,
+      parentPosition[1] + transformedPosition[1] * parentScale,
+      parentPosition[2] + transformedPosition[2] * parentScale,
+    ],
+    tangent,
+    bitangent,
+    normal,
+  };
+}
+
+/**
+ * Create a deterministic, surface-agnostic branch layout. The patch cap is
+ * enforced even if callers pass extreme depth/count values.
+ */
+export function buildBranchFrames(
+  kind: SurfaceKind,
+  parameters: SurfaceParameters,
+  requestedDepth: number,
+  requestedCount: number,
+  maxPatches = BRANCH_PATCH_LIMIT,
+  surfaceCenter?: Vec3Tuple,
+): BranchFrame[] {
+  const depthLimit = clamp(Math.floor(requestedDepth), 0, 3);
+  const count = clamp(Math.floor(requestedCount), 0, 4);
+  const patchLimit = clamp(Math.floor(maxPatches), 1, BRANCH_PATCH_LIMIT);
+  const bounds = surfaceParameterBounds(kind, parameters);
+  const frames: BranchFrame[] = [];
+  let remaining = patchLimit - 1;
+  const centerSample = surfaceCenter ?? evaluateSurface(
+    kind,
+    (bounds.uMin + bounds.uMax) / 2,
+    (bounds.vMin + bounds.vMax) / 2,
+    parameters.pitch,
+  );
+
+  const addChildren = (depth: number, parentIndex: number, parent: BranchFrame | null) => {
+    if (depth >= depthLimit || count === 0 || remaining <= 0) return;
+    for (let index = 0; index < count && remaining > 0; index++) {
+      const fraction = (index + 1) / (count + 1);
+      const u = bounds.uMin + (bounds.uMax - bounds.uMin) * fraction;
+      const alternating = index % 2 === 0 ? 0.37 : 0.63;
+      const v = bounds.vMin + (bounds.vMax - bounds.vMin) * alternating;
+      const frame = makeBranchFrame(
+        kind, u, v, parameters.pitch, depth + 1, parentIndex, parent, centerSample,
+      );
+      const frameIndex = frames.length;
+      frames.push(frame);
+      remaining -= 1;
+      addChildren(depth + 1, frameIndex, frame);
+    }
+  };
+
+  addChildren(0, -1, null);
+  return frames;
+}
+
+export const SURFACE_MAX_BRANCH_PATCHES = BRANCH_PATCH_LIMIT;
+
+=== END FILE: artifacts/awl-suite/src/pages/surface-editor/surfaceMath.ts ===
+
+=== FILE: artifacts/awl-suite/src/pages/surface-editor/tileCompositor.ts | 3570 bytes | SHA-256 2a8a06cc48b1ba6f26f205a49125de9a11c2c7455e7411d22ee7e5bc0495504a ===
+export interface StampOffset {
+  x: number;
+  y: number;
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, value));
+}
+
+/** Offsets for the optional artistic eight-copy overlap around the centre tile. */
+export function getNineStampOffsets(
+  width: number,
+  height: number,
+  overlapPercent: number,
+): StampOffset[] {
+  const overlap = clamp(overlapPercent, 0, 80) / 100;
+  const offsetX = width * (1 - overlap);
+  const offsetY = height * (1 - overlap);
+  return [
+    { x: 0, y: 0 },
+    { x: -offsetX, y: -offsetY },
+    { x: 0, y: -offsetY },
+    { x: offsetX, y: -offsetY },
+    { x: -offsetX, y: 0 },
+    { x: offsetX, y: 0 },
+    { x: -offsetX, y: offsetY },
+    { x: 0, y: offsetY },
+    { x: offsetX, y: offsetY },
+  ];
+}
+
+export interface TileCompositionOptions {
+  overlapEnabled: boolean;
+  overlapPercent: number;
+  background?: string;
+  backgroundImage?: HTMLCanvasElement | null;
+  backgroundMode?: 'checker' | 'image' | 'solid';
+  backgroundCheckerSize?: number;
+  backgroundCheckerLight?: string;
+  backgroundCheckerDark?: string;
+  backgroundImageScale?: number;
+}
+
+/**
+ * Compose a transparent 3D render into one artwork tile. Toroidal 3D wrapping
+ * happens before this function; this compositor only applies the artistic
+ * nine-stamp treatment.
+ */
+export function composeArtworkTile(
+  target: HTMLCanvasElement,
+  source: CanvasImageSource,
+  width: number,
+  height: number,
+  options: TileCompositionOptions,
+): void {
+  if (target.width !== width) target.width = width;
+  if (target.height !== height) target.height = height;
+  const context = target.getContext('2d');
+  if (!context) throw new Error('A 2D canvas context is required to compose the tile.');
+
+  context.clearRect(0, 0, width, height);
+  context.fillStyle = options.background ?? '#071117';
+  context.fillRect(0, 0, width, height);
+  if (options.backgroundMode === 'checker') {
+    const cellSize = width / clamp(options.backgroundCheckerSize ?? 8, 1, 64);
+    const columns = Math.ceil(width / cellSize);
+    const rows = Math.ceil(height / cellSize);
+    context.fillStyle = options.backgroundCheckerLight ?? '#e8c879';
+    context.fillRect(0, 0, width, height);
+    context.fillStyle = options.backgroundCheckerDark ?? '#24535a';
+    for (let row = 0; row < rows; row++) {
+      for (let column = 0; column < columns; column++) {
+        if ((row + column) % 2 === 1) {
+          context.fillRect(column * cellSize, row * cellSize, cellSize, cellSize);
+        }
+      }
+    }
+  } else if ((options.backgroundMode === 'image' || !options.backgroundMode) && options.backgroundImage) {
+    const scale = clamp(options.backgroundImageScale ?? 100, 10, 400) / 100;
+    context.drawImage(
+      options.backgroundImage,
+      (width - width * scale) / 2,
+      (height - height * scale) / 2,
+      width * scale,
+      height * scale,
+    );
+  }
+
+  const offsets = options.overlapEnabled
+    ? getNineStampOffsets(width, height, options.overlapPercent)
+    : [{ x: 0, y: 0 }];
+  offsets.forEach((offset, index) => {
+    context.globalAlpha = index === 0 ? 1 : 0.62;
+    for (let wrapX = -1; wrapX <= 1; wrapX++) {
+      const x = offset.x + wrapX * width;
+      if (x >= width || x + width <= 0) continue;
+      for (let wrapY = -1; wrapY <= 1; wrapY++) {
+        const y = offset.y + wrapY * height;
+        if (y >= height || y + height <= 0) continue;
+        context.drawImage(
+          source,
+          x,
+          y,
+          width,
+          height,
+        );
+      }
+    }
+  });
+  context.globalAlpha = 1;
+}
+
+=== END FILE: artifacts/awl-suite/src/pages/surface-editor/tileCompositor.ts ===
+
+=== END OF PART 6 OF 12 ===

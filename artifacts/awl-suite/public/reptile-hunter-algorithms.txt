@@ -1,0 +1,954 @@
+================================================================================
+  REPTILE HUNTER — ALGORITHM & MATHEMATICS REFERENCE
+  Polyform packing, rep-tile search, lattice geometry
+  Exported for research/AI analysis. TypeScript source, no UI dependencies.
+================================================================================
+
+This document concatenates the pure-mathematics modules from an interactive
+rep-tile and polyform packing application. There is no rendering code here —
+all modules are framework-agnostic and could be ported to any language.
+
+The system works on three coordinate lattices:
+  - Gaussian   (square grid, 4-connected, 8 symmetry orientations)
+  - Eisenstein  (hexagonal grid, 6-connected, 12 symmetry orientations)
+  - Triangle    (triangular grid, 3-connected alternating ▲/▼, 12 orientations)
+
+All cell coordinates are integer (u, v) pairs in the respective lattice basis.
+Pixel/screen projection is handled separately and is not required for the math.
+
+================================================================================
+  FILE 1 OF 6: types.ts
+  Core data structures shared by all modules.
+================================================================================
+
+This file defines the fundamental types. A "Cell" is an integer coordinate pair
+in whichever lattice is active. A "Discovery" records a confirmed rep-tile find,
+including which shape, which inflation factor, and how the copies were arranged.
+The SearchEngine interface is implemented by the backtracking engine in File 5.
+
+--------------------------------------------------------------------------------
+
+// ============================================================
+// SHARED TYPES — used by all engines (exact, fuzzy, periodic)
+// ============================================================
+
+export interface Cell {
+  u: number;
+  v: number;
+}
+
+export type LatticeType = 'eisenstein' | 'gaussian' | 'triangle';
+
+// Phase 1: x2 only. Phase 2 slots: sqrt3, sqrt7, sqrt2, sqrt5.
+export type DivisionMode = 'x2' | 'sqrt3' | 'sqrt7' | 'sqrt2' | 'sqrt5';
+
+export interface DivisionConfig {
+  mode: DivisionMode;
+  D: number;       // number of copies (e.g. 4 for ×2 inflation)
+  M: number;       // linear scale factor (e.g. 2 for ×2, sqrt(3) for √3)
+  label: string;
+  lattice: LatticeType;
+  available: boolean;
+}
+
+export interface SearchOptions {
+  shape: Cell[];
+  divConfig: DivisionConfig;
+  maxTimeMs: number;
+}
+
+export interface SearchResult {
+  found: boolean;
+  placements: Cell[][];   // each entry = one copy's cell list
+  timeMs: number;
+  nodesVisited: number;
+  message?: string;
+}
+
+export interface SearchEngine {
+  id: string;
+  name: string;
+  description: string;
+  phase: number;
+  search(options: SearchOptions): SearchResult;
+}
+
+export interface Discovery {
+  id: string;
+  timestamp: number;
+  label: string;
+  shape: Cell[];
+  divConfig: DivisionConfig;
+  placements: Cell[][];
+  fingerprint: string;
+  partial?: boolean;   // true when placements cover only part of the inflated target
+}
+
+export interface PackerRenderInstance {
+  worldCells: Cell[];
+  colorHex: string;
+  opacity: number;
+  instanceId: string;
+  polyformId: string;
+}
+
+
+================================================================================
+  FILE 2 OF 6: canonicals.ts
+  Symmetry group transformations and canonical fingerprinting.
+================================================================================
+
+This module implements the symmetry groups for all three lattices. A shape's
+"canonical fingerprint" is invariant under all symmetries of its lattice — two
+shapes with the same fingerprint are geometrically identical (congruent up to
+the full symmetry group).
+
+For the Eisenstein (hex) lattice, 60° rotation is an exact integer map:
+  R(u, v) = (u−v, u)   [multiply by the primitive 6th root of unity ω = e^(iπ/3)]
+  The 6 rotations and their reflected counterparts give 12 orientations total.
+
+For the Gaussian (square) lattice, 90° rotation: R(u, v) = (−v, u). 4 rotations
+  × 2 (with/without reflection) = 8 orientations.
+
+For the Triangle lattice, the rotation generator maps ▲↔▼ parity. A key
+  invariant: u-shifts during normalization must be even, or ▲/▼ parity flips
+  and shapes become geometrically incoherent (connected cells become disconnected
+  in physical space). The reflection formula is (u,v) → (−u−2v−2, v).
+
+--------------------------------------------------------------------------------
+
+// ============================================================
+// CANONICAL FORM — Eisenstein lattice, 12 orientations
+// All formulas verified against Eisenstein rotation algebra.
+// ============================================================
+
+/**
+ * Apply one of 12 Eisenstein symmetry orientations to a cell.
+ * orientationIndex 0-5: pure rotations (60° steps).
+ * orientationIndex 6-11: reflection then rotation.
+ */
+export function transformCell(cell, orientationIndex) {
+  const { u, v } = cell;
+  const rotation = orientationIndex % 6;
+  const isReflected = orientationIndex >= 6;
+
+  let tu = isReflected ? v : u;
+  let tv = isReflected ? u : v;
+
+  switch (rotation) {
+    case 0: return { u: tu,       v: tv       };
+    case 1: return { u: tu - tv,  v: tu       };
+    case 2: return { u: -tv,      v: tu - tv  };
+    case 3: return { u: -tu,      v: -tv      };
+    case 4: return { u: tv - tu,  v: -tu      };
+    case 5: return { u: tv,       v: tv - tu  };
+  }
+}
+
+/**
+ * Apply one of 8 Gaussian (square lattice) symmetry orientations.
+ * orientationIndex 0-3: pure rotations (90° steps).
+ * orientationIndex 4-7: reflection then rotation.
+ */
+export function transformCellGaussian(cell, orientationIndex) {
+  const { u: x, v: y } = cell;
+  const rotation = orientationIndex % 4;
+  const isReflected = orientationIndex >= 4;
+
+  let tx = isReflected ? y : x;
+  let ty = isReflected ? x : y;
+
+  switch (rotation) {
+    case 0: return { u: tx,  v: ty  };
+    case 1: return { u: -ty, v: tx  };
+    case 2: return { u: -tx, v: -ty };
+    case 3: return { u: ty,  v: -tx };
+  }
+}
+
+/**
+ * Apply one of 12 triangular lattice symmetry orientations.
+ * orientationIndex 0-5: pure rotations (60° steps via generator R).
+ * orientationIndex 6-11: chiral reflection then rotation.
+ *
+ * Generator R: p=((u%2)+2)%2, u'=-(2v+p+1), v'=floor((u+1)/2)+v
+ * Reflection: (u,v) → (-u-2v-2, v)  [preserves ▲/▼ parity]
+ *
+ * WARNING: The naive reflection (v → -v-p) is WRONG — it produces
+ * disconnected shapes. Use the formula above.
+ */
+export function transformCellTriangle(cell, orientationIndex) {
+  let u = cell.u;
+  let v = cell.v;
+
+  if (orientationIndex >= 6) {
+    u = -u - 2 * v - 2;
+    // v unchanged
+  }
+
+  const rotation = orientationIndex % 6;
+  if (rotation === 0) return { u, v };
+
+  let u_curr = u, v_curr = v;
+  for (let step = 0; step < rotation; step++) {
+    const p = ((u_curr % 2) + 2) % 2;
+    const next_u = -(2 * v_curr + p + 1);
+    const next_v = Math.floor((u_curr + 1) / 2) + v_curr;
+    u_curr = next_u;
+    v_curr = next_v;
+  }
+  return { u: u_curr, v: v_curr };
+}
+
+/**
+ * Canonical fingerprint: minimum lexicographic string over all orientations.
+ * Two polyforms are congruent iff they share the same fingerprint.
+ *
+ * Triangle variant: u-shift must be the largest even integer ≤ uMin.
+ * Shifting by odd du flips ▲/▼ parity on every cell — distinctly different
+ * orientations would incorrectly hash to the same fingerprint.
+ */
+function evenFloor(n) {
+  return n - (((n % 2) + 2) % 2);
+}
+
+export function getCanonicalFingerprintTriangle(shape) {
+  let best = null;
+  for (let o = 0; o < 12; o++) {
+    const oriented = shape.map(c => transformCellTriangle(c, o));
+    const uMin = Math.min(...oriented.map(c => c.u));
+    const vMin = Math.min(...oriented.map(c => c.v));
+    const uShift = evenFloor(uMin);
+    const normalized = oriented
+      .map(c => ({ u: c.u - uShift, v: c.v - vMin }))
+      .sort((a, b) => a.u - b.u || a.v - b.v);
+    if (best === null || isLexSmaller(normalized, best)) best = normalized;
+  }
+  return best.map(c => `${c.u},${c.v}`).join('|');
+}
+
+// Eisenstein version (all 12 orientations, unconstrained u-shift):
+export function getCanonicalFingerprint(shape) {
+  let best = null;
+  for (let o = 0; o < 12; o++) {
+    const oriented = shape.map(c => transformCell(c, o));
+    const uMin = Math.min(...oriented.map(c => c.u));
+    const vMin = Math.min(...oriented.map(c => c.v));
+    const normalized = oriented
+      .map(c => ({ u: c.u - uMin, v: c.v - vMin }))
+      .sort((a, b) => a.u - b.u || a.v - b.v);
+    if (best === null || isLexSmaller(normalized, best)) best = normalized;
+  }
+  return best.map(c => `${c.u},${c.v}`).join('|');
+}
+
+// Gaussian version (8 orientations):
+export function getCanonicalFingerprintGaussian(shape) {
+  let best = null;
+  for (let o = 0; o < 8; o++) {
+    const oriented = shape.map(c => transformCellGaussian(c, o));
+    const uMin = Math.min(...oriented.map(c => c.u));
+    const vMin = Math.min(...oriented.map(c => c.v));
+    const normalized = oriented
+      .map(c => ({ u: c.u - uMin, v: c.v - vMin }))
+      .sort((a, b) => a.u - b.u || a.v - b.v);
+    if (best === null || isLexSmaller(normalized, best)) best = normalized;
+  }
+  return best.map(c => `${c.u},${c.v}`).join('|');
+}
+
+function isLexSmaller(a, b) {
+  for (let i = 0; i < a.length; i++) {
+    if (a[i].u !== b[i].u) return a[i].u < b[i].u;
+    if (a[i].v !== b[i].v) return a[i].v < b[i].v;
+  }
+  return false;
+}
+
+
+================================================================================
+  FILE 3 OF 6: lattice.ts
+  Inflation rules and orientation utilities.
+================================================================================
+
+The rep-tile property states: a shape S is a rep-D tile if D congruent copies
+of S (possibly rotated/reflected) can tile S scaled by the linear factor M,
+where D = M² (for area-preserving inflation on a 2D lattice with integer coords).
+
+Currently active inflation modes:
+  - ×2 (D=4, M=2):  each cell becomes a 2×2 block of 4 children
+    Works on all three lattices, though the triangle child decomposition is
+    parity-sensitive (▲ parent → 3▲+1▼ children; ▼ parent → 3▼+1▲ children).
+
+  - √3, √7, √2, √5:  not yet implemented (stubs in DivisionConfig).
+
+The inflation formula for square/hex ×2: cell (u,v) → children at
+  (2u, 2v), (2u+1, 2v), (2u, 2v+1), (2u+1, 2v+1).
+
+For the triangle ×2 inflation, parity (u%2) determines which child pattern
+applies; see inflateD4Triangle() below.
+
+--------------------------------------------------------------------------------
+
+export const DIVISION_CONFIGS = [
+  { mode: 'x2', D: 4, M: 2, label: 'D=4 ×2', lattice: 'triangle',   available: true  },
+  { mode: 'x2', D: 4, M: 2, label: 'D=4 ×2', lattice: 'eisenstein', available: true  },
+  { mode: 'x2', D: 4, M: 2, label: 'D=4 ×2', lattice: 'gaussian',   available: true  },
+  // Future work:
+  { mode: 'sqrt3', D: 3, M: Math.sqrt(3), label: 'D=3 √3', lattice: 'eisenstein', available: false },
+  { mode: 'sqrt7', D: 7, M: Math.sqrt(7), label: 'D=7 √7', lattice: 'eisenstein', available: false },
+  { mode: 'sqrt2', D: 2, M: Math.sqrt(2), label: 'D=2 √2', lattice: 'gaussian',   available: false },
+  { mode: 'sqrt5', D: 5, M: Math.sqrt(5), label: 'D=5 √5', lattice: 'gaussian',   available: false },
+];
+
+// ── Square / Hex inflation (×2) ───────────────────────────────────────────────
+// Cell (u,v) in the original lattice → 4 child cells in the inflated lattice.
+export function childrenX2(u, v) {
+  return [
+    { u: 2*u,   v: 2*v   },
+    { u: 2*u+1, v: 2*v   },
+    { u: 2*u,   v: 2*v+1 },
+    { u: 2*u+1, v: 2*v+1 },
+  ];
+}
+
+export function computeTargetX2(shape) {
+  const seen = new Set();
+  const result = [];
+  for (const { u, v } of shape) {
+    for (const c of childrenX2(u, v)) {
+      const k = `${c.u},${c.v}`;
+      if (!seen.has(k)) { seen.add(k); result.push(c); }
+    }
+  }
+  return result;
+}
+
+// ── Triangle inflation (×2, parity-aware) ────────────────────────────────────
+// Up-pointing parent ▲ (u even) → 3▲ + 1▼ children.
+// Down-pointing parent ▼ (u odd) → 3▼ + 1▲ children.
+// Parity = u%2 (NOT (u+v)%2 — a common mistake with triangle lattices).
+export function inflateD4Triangle(u, v) {
+  const ub = 2*u, vb = 2*v;
+  if (((u % 2) + 2) % 2 === 0) {
+    // ▲ parent (u even)
+    return [
+      { u: ub,   v: vb   },  // ▲
+      { u: ub+1, v: vb   },  // ▼ central
+      { u: ub+2, v: vb   },  // ▲
+      { u: ub,   v: vb+1 },  // ▲
+    ];
+  } else {
+    // ▼ parent (u odd)
+    return [
+      { u: ub,   v: vb+1 },  // ▲ central
+      { u: ub-1, v: vb+1 },  // ▼
+      { u: ub+1, v: vb   },  // ▼
+      { u: ub+1, v: vb+1 },  // ▼
+    ];
+  }
+}
+
+// ── Unique orientations ───────────────────────────────────────────────────────
+// Returns deduplicated list of geometrically distinct orientations of a shape.
+// Triangle: u-shift must be EVEN (preserves ▲/▼ parity; odd shift corrupts shape).
+export function getUniqueOrientations(shape, lattice) {
+  const seen = new Set();
+  const result = [];
+  const numOr = lattice === 'gaussian' ? 8 : 12;
+
+  for (let o = 0; o < numOr; o++) {
+    const oriented = shape.map(c => transform(c, o, lattice));
+    const uMin = Math.min(...oriented.map(c => c.u));
+    const vMin = Math.min(...oriented.map(c => c.v));
+    const uShift = lattice === 'triangle' ? evenFloor(uMin) : uMin;
+    const norm = oriented
+      .map(c => ({ u: c.u - uShift, v: c.v - vMin }))
+      .sort((a, b) => a.u - b.u || a.v - b.v);
+    const fp = norm.map(c => `${c.u},${c.v}`).join('|');
+    if (!seen.has(fp)) { seen.add(fp); result.push(norm); }
+  }
+  return result;
+}
+
+
+================================================================================
+  FILE 4 OF 6: projections.ts
+  Forward and inverse screen projections for all three lattices.
+================================================================================
+
+This module maps between integer lattice coordinates (u, v) and floating-point
+screen pixels (px, py). Not required for the packing algorithm itself, but
+included for completeness — the projections encode the geometric meaning of the
+lattice basis vectors.
+
+Eisenstein (hex): basis vectors are (1, 0) and (−½, √3/2).
+  Forward:  px = cx + s*(u − v/2),   py = cy − s*(√3/2)*v
+  Inverse:  v  = 2*(cy−py)/(√3*s),   u = (px−cx)/s + v/2
+
+Gaussian (square): orthonormal basis.
+  Forward:  px = cx + s*u,   py = cy − s*v
+  Inverse:  u = round((px−cx)/s),   v = round((cy−py)/s)
+
+Triangle: centroid of cell (u,v), where parity p = u%2 ∈ {0,1}.
+  Forward:  px = cx + s*(u+v+1)/2
+            py = cy − s*(√3/2)*v − s*(√3/6)*(1+p)
+  Inverse:  Uses nearest-centroid search over a 5×3 local neighbourhood
+            (closed-form inverse is unstable near cell boundaries due to
+             the parity-dependent offset).
+
+--------------------------------------------------------------------------------
+
+// ── EISENSTEIN (hex) projections ──────────────────────────────────────────────
+// √3/2 ≈ 0.8660254037844386
+
+export function toScreen(u, v, cx, cy, s) {
+  return { px: cx + s*(u - 0.5*v),  py: cy - s*0.8660254037844386*v };
+}
+export function fromScreen(px, py, cx, cy, s) {
+  const v_cont = 2*(cy-py) / (1.7320508075688772*s);
+  const u_cont = (px-cx)/s + 0.5*v_cont;
+  return { u: Math.round(u_cont), v: Math.round(v_cont) };
+}
+export function getHexVertices(px, py, s) {
+  const r = s / 1.7320508075688772;
+  const h = r * 0.5;
+  const w = r * 0.8660254037844386;
+  return [
+    { px,     py: py-r }, { px: px+w, py: py-h },
+    { px: px+w, py: py+h }, { px,     py: py+r },
+    { px: px-w, py: py+h }, { px: px-w, py: py-h },
+  ];
+}
+
+// ── GAUSSIAN (square) projections ─────────────────────────────────────────────
+export function toScreenSquare(u, v, cx, cy, s) {
+  return { px: cx + u*s, py: cy - v*s };
+}
+export function fromScreenSquare(px, py, cx, cy, s) {
+  return { u: Math.round((px-cx)/s), v: Math.round((cy-py)/s) };
+}
+export function getSquareVertices(px, py, s) {
+  const h = s*0.5;
+  return [
+    { px: px-h, py: py-h }, { px: px+h, py: py-h },
+    { px: px+h, py: py+h }, { px: px-h, py: py+h },
+  ];
+}
+
+// ── TRIANGLE projections ───────────────────────────────────────────────────────
+// Parity p = u%2: 0 → up-pointing ▲, 1 → down-pointing ▼.
+// Forward: px = cx + s*(u+v+1)/2
+//          py = cy − s*√3/2*v − s*√3/6*(1+p)
+// √3/6 ≈ 0.28867513459481287,  √3/2 ≈ 0.8660254037844386
+
+export function toScreenTriangle(u, v, cx, cy, s) {
+  const p = ((u%2)+2)%2;
+  return {
+    px: cx + s*(u+v+1)/2,
+    py: cy - s*0.8660254037844386*v - s*0.28867513459481287*(1+p),
+  };
+}
+
+// Inverse: nearest-centroid over ±1v, ±2u neighbourhood.
+export function fromScreenTriangle(px, py, cx, cy, s) {
+  const A = 2*(px-cx)/s - 1;
+  const B = 2*(cy-py)/(s*1.7320508075688772);
+  const v0 = Math.floor(B - 1/3);
+  const u0 = Math.round(A - v0);
+  let bestU=u0, bestV=v0, bestDist=Infinity;
+  for (let dv=-1; dv<=1; dv++) {
+    for (let du=-2; du<=2; du++) {
+      const uc=u0+du, vc=v0+dv;
+      const {px:cpx, py:cpy} = toScreenTriangle(uc, vc, cx, cy, s);
+      const d = (px-cpx)**2 + (py-cpy)**2;
+      if (d < bestDist) { bestDist=d; bestU=uc; bestV=vc; }
+    }
+  }
+  return { u: bestU, v: bestV };
+}
+
+// Triangle vertex positions (3 corners of the physical triangle cell):
+// h_apex = s*√3/3 (centroid to tip),  h_base = s*√3/6 (centroid to flat edge)
+export function getTriangleVertices(u, v, cx, cy, s) {
+  const {px, py} = toScreenTriangle(u, v, cx, cy, s);
+  const isUp = ((u%2)+2)%2 === 0;
+  const h_apex = s*0.5773502691896257;
+  const h_base = s*0.28867513459481287;
+  return isUp
+    ? [{ px, py: py-h_apex }, { px: px-s/2, py: py+h_base }, { px: px+s/2, py: py+h_base }]
+    : [{ px, py: py+h_apex }, { px: px-s/2, py: py-h_base }, { px: px+s/2, py: py-h_base }];
+}
+
+
+================================================================================
+  FILE 5 OF 6: engine.ts
+  Exact rep-tile verification via DFS backtracking (MRV heuristic).
+================================================================================
+
+The core question this engine answers: given a polyform S, do D congruent copies
+of S tile the M×-inflated version of S exactly? If yes, S is a rep-tile.
+
+Algorithm overview:
+  1. Compute the "target": apply the inflation rule to every cell of S, producing
+     a larger shape T with D*|S| cells total.
+  2. Enumerate all valid placements of S (across all orientations and all
+     translations fitting within T).
+  3. Solve the exact cover problem using depth-first backtracking with the
+     MRV (Minimum Remaining Values) heuristic: always branch on the cell
+     covered by the fewest remaining placements. This is equivalent to
+     Algorithm X (Knuth 2000) without the dancing links overhead.
+  4. If no exact cover exists and no timeout: run a greedy partial tiling
+     to give the user a visual diagnostic.
+
+Complexity: exponential in the worst case, but MRV keeps it tractable for
+shapes up to ~10 cells on desktop hardware within an 8-second budget.
+
+--------------------------------------------------------------------------------
+
+// MRV-based DFS backtracker. Returns the set of chosen placements, or null.
+function dfs(remaining, placements, byCell, copiesLeft, chosen, deadline, visited) {
+  visited.n++;
+  if (Date.now() > deadline) return null;
+  if (remaining.size === 0 && copiesLeft === 0) return chosen;  // SUCCESS
+  if (copiesLeft === 0 || remaining.size === 0) return null;
+
+  // MRV: pick the remaining cell covered by the fewest candidate placements.
+  // This is the most-constrained-variable heuristic — prunes the search tree
+  // most aggressively by forcing early failure on dead-end branches.
+  let anchorKey = remaining.values().next().value;
+  let minCov = (byCell.get(anchorKey) ?? []).length;
+  for (const k of remaining) {
+    const cnt = (byCell.get(k) ?? []).length;
+    if (cnt < minCov) { minCov = cnt; anchorKey = k; }
+  }
+  if (minCov === 0) return null;  // no placement covers this cell → dead-end
+
+  for (const idx of byCell.get(anchorKey) ?? []) {
+    const pl = placements[idx];
+    if (!pl.every(c => remaining.has(`${c.u},${c.v}`))) continue;
+
+    const next = new Set(remaining);
+    for (const c of pl) next.delete(`${c.u},${c.v}`);
+
+    const result = dfs(next, placements, byCell, copiesLeft-1, [...chosen, pl], deadline, visited);
+    if (result !== null) return result;
+  }
+  return null;
+}
+
+// Entry point: generates placements, builds cell→placement index, runs DFS.
+function search({ shape, divConfig, maxTimeMs }) {
+  const t0 = Date.now();
+  const visited = { n: 0 };
+
+  // Step 1: compute inflated target T.
+  const target = computeTarget(shape, divConfig.lattice);
+  const targetSet = new Set(target.map(c => `${c.u},${c.v}`));
+
+  // Step 2: enumerate all placements of each orientation within T.
+  const orientations = getUniqueOrientations(shape, divConfig.lattice);
+  const placements = generatePlacements(orientations, targetSet, divConfig.lattice);
+
+  // Step 3: build inverted index — for each target cell, which placements cover it?
+  const byCell = new Map();
+  for (let i = 0; i < placements.length; i++) {
+    for (const c of placements[i]) {
+      const k = `${c.u},${c.v}`;
+      if (!byCell.has(k)) byCell.set(k, []);
+      byCell.get(k).push(i);
+    }
+  }
+
+  // Step 4: DFS with MRV.
+  const deadline = t0 + (maxTimeMs ?? 8000);
+  const result = dfs(targetSet, placements, byCell, divConfig.D, [], deadline, visited);
+
+  if (result) return { found: true, placements: result, timeMs: Date.now()-t0, nodesVisited: visited.n };
+
+  // Greedy partial tiling for diagnostic display when DFS fails without timeout:
+  const partialPlacements = [];
+  if (Date.now() <= deadline) {
+    const remaining = new Set(targetSet);
+    for (const pl of placements) {
+      if (partialPlacements.length >= divConfig.D) break;
+      if (pl.every(c => remaining.has(`${c.u},${c.v}`))) {
+        partialPlacements.push(pl);
+        for (const c of pl) remaining.delete(`${c.u},${c.v}`);
+      }
+    }
+  }
+  return { found: false, placements: partialPlacements, timeMs: Date.now()-t0, nodesVisited: visited.n };
+}
+
+// Triangle placement generation: du must step by 2 to preserve ▲/▼ parity.
+// Odd du shifts flip every cell's parity → shapes become geometrically incoherent.
+function generatePlacements(orientations, targetSet, lattice) {
+  const result = [];
+  const cells = [...targetSet].map(k => { const [u,v]=k.split(',').map(Number); return{u,v}; });
+  const tUMin = Math.min(...cells.map(c=>c.u));
+  const tUMax = Math.max(...cells.map(c=>c.u));
+  const tVMin = Math.min(...cells.map(c=>c.v));
+  const tVMax = Math.max(...cells.map(c=>c.v));
+  const duStep = lattice === 'triangle' ? 2 : 1;
+
+  for (const oriented of orientations) {
+    const oUMin = Math.min(...oriented.map(c=>c.u));
+    const oUMax = Math.max(...oriented.map(c=>c.u));
+    const oVMin = Math.min(...oriented.map(c=>c.v));
+    const oVMax = Math.max(...oriented.map(c=>c.v));
+    const duRaw = tUMin - oUMin;
+    const duStart = lattice === 'triangle' ? smallestEvenGe(duRaw) : duRaw;
+
+    for (let du=duStart; du<=tUMax-oUMax; du+=duStep) {
+      for (let dv=tVMin-oVMin; dv<=tVMax-oVMax; dv++) {
+        const placed = oriented.map(c => ({ u: c.u+du, v: c.v+dv }));
+        if (placed.every(c => targetSet.has(`${c.u},${c.v}`))) result.push(placed);
+      }
+    }
+  }
+  return result;
+}
+
+
+================================================================================
+  FILE 6 OF 6: polyformPacker.ts
+  Frontier-based greedy polyform packing with toroidal (tileable) mode.
+================================================================================
+
+This module solves a different problem from the rep-tile engine: given one or
+more arbitrary polyforms (not necessarily rep-tiles), pack as many copies as
+possible into a bounded region (or an infinite toroidal domain).
+
+Key data structures:
+
+  SpatialHashGrid: occupancy set using a 32-bit integer key (u<<16)|v. O(1)
+    insert, lookup, and neighbour query. Range: u,v ∈ [-32768, 32767].
+
+  FastFrontierScanner: the active "expansion frontier" — cells adjacent to
+    already-placed pieces that are still empty. New pieces must touch the
+    frontier (ensuring a connected, non-fragmented packing). O(1) push/remove
+    via swap-with-pop + hash-to-index map.
+
+  TokenDeckManager: shuffle deck for fair shape selection across multiple
+    polyforms. Implements a balance penalty that discourages over-using any
+    single orientation, leading to visually varied packings.
+
+  DSaturGraph: adjacency graph built incrementally during packing. After
+    packing completes, executeColoring() applies the DSatur algorithm
+    (Brelaz 1979) to assign colors such that no two adjacent pieces share
+    a color, typically achieving the 4-color theorem bound.
+
+Main packing loop (executePackingStep):
+  1. Draw a polyform ID from the token deck.
+  2. For each frontier cell F and each orientation O of the drawn polyform:
+       For each cell C in O: try placing O so that C aligns with F.
+       Evaluate: (a) no occupied cell overlap, (b) connectivity score
+       (fraction of perimeter edges touching existing pieces).
+  3. Commit the highest-scoring valid placement. Add new frontier cells.
+  4. Return false when the frontier is exhausted (packing complete).
+
+The "try each cell of the shape as the anchor" step (bullet 2) is critical:
+  naive implementations that only try the shape's (0,0) corner as anchor
+  cause strongly asymmetric expansion (only into +u/+v quadrant). Trying
+  all |O| offsets gives full-plane symmetric growth.
+
+Toroidal mode: when enabled, cells wrap modulo N using:
+  u' = ((u + N/2) % N + N) % N − N/2
+  This produces a seamlessly tileable result: the N×N output can be tiled
+  infinitely in any direction without visible seams.
+
+Overlap modes:
+  - Strict: no overlap allowed.
+  - Fuzzy: up to fuzzyThreshold fraction of a piece's cells may overlap.
+  - Absolute fuzzy: up to maxOverlapCells cells of any piece may overlap.
+    Overlapping placements are penalised in the scoring function so the
+    engine prefers clean placements and only overlaps when nothing else fits.
+
+--------------------------------------------------------------------------------
+
+// ── LCG Seeded Random (Lehmer/Park-Miller variant) ────────────────────────────
+// Parameters: m=2^31, a=1103515245, c=12345 (glibc constants).
+// XOR with 0xdeadbeef to break the trivial seed=0 fixed point.
+class SeededRandom {
+  constructor(seed) {
+    this.state = (seed ^ 0xdeadbeef) >>> 0;
+    this.m = 0x80000000; this.a = 1103515245; this.c = 12345;
+  }
+  next() {
+    this.state = (Math.imul(this.a, this.state) + this.c) & 0x7fffffff;
+    return this.state / 0x80000000;
+  }
+  shuffle(array) {
+    const out = [...array];
+    for (let i=out.length-1; i>0; i--) {
+      const j = Math.floor(this.next()*(i+1));
+      const tmp=out[i]; out[i]=out[j]; out[j]=tmp;
+    }
+    return out;
+  }
+}
+
+// ── SpatialHashGrid ───────────────────────────────────────────────────────────
+// Key: (u<<16)|(v&0xFFFF), recovered as: u=key>>16, v=(key<<16)>>16.
+// Covers u,v ∈ [-32768, 32767] — sufficient for any realistic viewport.
+class SpatialHashGrid {
+  constructor() { this.occupied=new Set(); this.instanceMap=new Map(); this.totalCellsOccupied=0; }
+  key(u,v) { return ((u<<16)|(v&0xffff))>>>0; }
+  has(u,v) { return this.occupied.has(this.key(u,v)); }
+  hasHash(h) { return this.occupied.has(h); }
+  insert(u,v,id) {
+    const k=this.key(u,v);
+    if (!this.occupied.has(k)) { this.occupied.add(k); this.instanceMap.set(k,id); this.totalCellsOccupied++; }
+  }
+  getInstanceId(u,v) { return this.instanceMap.get(this.key(u,v)); }
+}
+
+// ── FastFrontierScanner ───────────────────────────────────────────────────────
+// O(1) push/remove using swap-with-pop idiom + hashToIndex Map.
+class FastFrontierScanner {
+  constructor() { this.nodes=[]; this.hashToIndex=new Map(); }
+  key(u,v) { return ((u<<16)|(v&0xffff))>>>0; }
+  push(u,v) {
+    const h=this.key(u,v);
+    if (this.hashToIndex.has(h)) return;
+    this.hashToIndex.set(h, this.nodes.length);
+    this.nodes.push({u,v});
+  }
+  remove(u,v) {
+    const h=this.key(u,v), idx=this.hashToIndex.get(h);
+    if (idx===undefined) return;
+    const last=this.nodes[this.nodes.length-1];
+    this.nodes[idx]=last;
+    this.hashToIndex.set(this.key(last.u,last.v), idx);
+    this.nodes.pop(); this.hashToIndex.delete(h);
+  }
+  get size() { return this.nodes.length; }
+}
+
+// ── Neighbour enumeration ─────────────────────────────────────────────────────
+// Returns pre-packed 32-bit hashes of all lattice neighbours of (u,v).
+// Gaussian: 4 neighbours (±1 in u, ±1 in v).
+// Eisenstein: 6 neighbours (4 orthogonal + 2 diagonal at u+1,v-1 and u-1,v+1).
+// Triangle: 3 neighbours, parity-dependent.
+function populateNeighborsBuffer(u, v, lattice, buf) {
+  let count = 0;
+  if (lattice === 'gaussian') {
+    buf[count++] = (((u+1)<<16)|(v&0xffff))>>>0;
+    buf[count++] = (((u-1)<<16)|(v&0xffff))>>>0;
+    buf[count++] = ((u<<16)|((v+1)&0xffff))>>>0;
+    buf[count++] = ((u<<16)|((v-1)&0xffff))>>>0;
+  } else if (lattice === 'eisenstein') {
+    buf[count++] = (((u+1)<<16)|(v&0xffff))>>>0;
+    buf[count++] = (((u-1)<<16)|(v&0xffff))>>>0;
+    buf[count++] = ((u<<16)|((v+1)&0xffff))>>>0;
+    buf[count++] = ((u<<16)|((v-1)&0xffff))>>>0;
+    buf[count++] = (((u+1)<<16)|((v-1)&0xffff))>>>0;
+    buf[count++] = (((u-1)<<16)|((v+1)&0xffff))>>>0;
+  } else {  // triangle
+    const p = ((u%2)+2)%2;
+    if (p===0) {  // ▲ (u even): neighbours are ▼(u+1,v), ▼(u-1,v), ▼(u+1,v-1)
+      buf[count++] = (((u+1)<<16)|(v&0xffff))>>>0;
+      buf[count++] = (((u-1)<<16)|(v&0xffff))>>>0;
+      buf[count++] = (((u+1)<<16)|((v-1)&0xffff))>>>0;
+    } else {      // ▼ (u odd): neighbours are ▲(u-1,v), ▲(u+1,v), ▲(u-1,v+1)
+      buf[count++] = (((u-1)<<16)|(v&0xffff))>>>0;
+      buf[count++] = (((u+1)<<16)|(v&0xffff))>>>0;
+      buf[count++] = (((u-1)<<16)|((v+1)&0xffff))>>>0;
+    }
+  }
+  return count;
+}
+
+// ── Placement evaluation ──────────────────────────────────────────────────────
+// Score = touchedSharedEdges / absolutePerimeterEdges
+// (fraction of the new piece's perimeter that touches already-placed pieces)
+// Higher score → tighter fit → preferred.
+// Overlap counted and checked against fuzzy budget before committing.
+//
+// Toroidal wrap: u' = ((u+N/2) % N + N) % N - N/2
+// (modular arithmetic centered at 0 rather than [0,N)).
+function evaluatePlacement(relativeCells, anchor, grid, lattice, config, shapeHashes) {
+  const toroidal = config.allowToroidal && config.toroidalSize > 0;
+  const N = config.toroidalSize;
+  const halfN = Math.floor(N/2);
+  const wrap = (u,v) => toroidal
+    ? { u: ((u+halfN)%N+N)%N-halfN, v: ((v+halfN)%N+N)%N-halfN }
+    : { u, v };
+
+  let touchedSharedEdges=0, absolutePerimeterEdges=0, overlappingCells=0;
+  const buf = new Array(8).fill(0);
+
+  for (const rc of relativeCells) {
+    let {u:wu, v:wv} = wrap(rc.u+anchor.u, rc.v+anchor.v);
+
+    if (grid.has(wu, wv)) {
+      overlappingCells++;
+      if (!config.allowFuzzy) return { isValid: false };
+      if (overlappingCells/relativeCells.length >= config.fuzzyThreshold) return { isValid: false };
+    }
+
+    const count = populateNeighborsBuffer(wu, wv, lattice, buf);
+    for (let i=0; i<count; i++) {
+      const nh=buf[i], nhU=nh>>16, nhV=(nh<<16)>>16;
+      const {u:nU,v:nV} = wrap(nhU, nhV);
+      const nhHash = ((nU<<16)|(nV&0xffff))>>>0;
+      absolutePerimeterEdges++;
+      if (!shapeHashes.has(nhHash) && grid.hasHash(nhHash)) touchedSharedEdges++;
+    }
+  }
+
+  const normalizedScore = absolutePerimeterEdges > 0 ? touchedSharedEdges/absolutePerimeterEdges : 0;
+  return { isValid: true, normalizedScore, overlapFraction: overlappingCells/relativeCells.length };
+}
+
+// ── Main packing step ─────────────────────────────────────────────────────────
+// Called once per animation frame. Returns false when frontier is exhausted.
+//
+// KEY: for each frontier cell F and orientation O, we try anchoring the shape
+// at F−C for every cell C in O (not just at C=(0,0)). Without this, shapes
+// only grow into the +u/+v quadrant because normalized shapes have minU=minV=0.
+executePackingStep() {
+  if (this.frontier.size === 0) return false;
+  const polyformId = this.tokenDeck.draw();
+  const orientations = this.precomputedShapes.get(polyformId);
+
+  let bestScore=-Infinity, bestAnchor=null, bestOrientation=null;
+
+  for (let fi=0; fi<this.frontier.size; fi++) {
+    const fc = this.frontier.getAt(fi);
+    for (const od of orientations) {
+      for (const rc of od.relativeCells) {
+        const anchor = { u: fc.u-rc.u, v: fc.v-rc.v };
+        const { isValid, normalizedScore } = this.evaluatePlacement(od.relativeCells, anchor);
+        if (!isValid) continue;
+        const penalty = this.tokenDeck.getOrientationPenalty(polyformId, od.orientationIndex);
+        const score = normalizedScore - penalty;
+        if (score > bestScore) { bestScore=score; bestAnchor=anchor; bestOrientation=od; }
+      }
+    }
+  }
+
+  if (!bestOrientation) { this.tokenDeck.returnToDeck(polyformId); return false; }
+  this.commitPlacement(polyformId, bestOrientation, bestAnchor);
+  return true;
+}
+
+
+================================================================================
+  FILE 7 OF 7: dsatur.ts
+  DSatur graph colouring for the adjacency graph of placed pieces.
+================================================================================
+
+After packing completes, the placed pieces form a planar graph: two pieces are
+adjacent if they share at least one edge. The 4-color theorem guarantees this
+graph is 4-colorable; DSatur (Brelaz 1979) is a greedy algorithm that achieves
+near-optimal coloring in practice.
+
+DSatur heuristic: at each step, color the uncolored node with the highest
+"saturation" (number of distinct colors already used by its neighbors). Ties
+broken by degree. Unlike simple greedy coloring, this adapts dynamically as
+colors are assigned, dramatically reducing the chromatic number in practice.
+
+The adjacency graph is built incrementally during packing (in commitPlacement),
+not as a post-processing step. This keeps the total cost O(|pieces| * |perimeter|).
+
+--------------------------------------------------------------------------------
+
+class DSaturGraph {
+  constructor() {
+    this.adjList = new Map();         // node → Set of neighbor IDs
+    this.degrees = new Map();         // node → number of neighbors
+    this.saturationSets = new Map();  // node → Set of colors used by neighbors
+    this.colors = new Map();          // node → assigned color index
+  }
+
+  addNode(id) {
+    if (!this.adjList.has(id)) {
+      this.adjList.set(id, new Set());
+      this.degrees.set(id, 0);
+      this.saturationSets.set(id, new Set());
+    }
+  }
+
+  recordEdge(idA, idB) {
+    if (idA===idB) return;
+    if (!this.adjList.get(idA).has(idB)) {
+      this.adjList.get(idA).add(idB);
+      this.adjList.get(idB).add(idA);
+      this.degrees.set(idA, (this.degrees.get(idA)??0)+1);
+      this.degrees.set(idB, (this.degrees.get(idB)??0)+1);
+    }
+  }
+
+  executeColoring() {
+    this.colors.clear();
+    const uncolored = new Set(this.adjList.keys());
+
+    while (uncolored.size > 0) {
+      // Pick node with highest saturation (ties broken by degree):
+      let bestNode=null, bestSat=-1, bestDeg=-1;
+      for (const id of uncolored) {
+        const sat=this.saturationSets.get(id).size;
+        const deg=this.degrees.get(id)??0;
+        if (bestNode===null || sat>bestSat || (sat===bestSat && deg>bestDeg)) {
+          bestNode=id; bestSat=sat; bestDeg=deg;
+        }
+      }
+
+      // Assign smallest color not used by any neighbor:
+      const usedColors = new Set();
+      for (const neighborId of this.adjList.get(bestNode)) {
+        const nc=this.colors.get(neighborId);
+        if (nc!==undefined) usedColors.add(nc);
+      }
+      let color=0;
+      while (usedColors.has(color)) color++;
+
+      this.colors.set(bestNode, color);
+      uncolored.delete(bestNode);
+
+      // Update saturation of uncolored neighbours:
+      for (const neighborId of this.adjList.get(bestNode)) {
+        if (uncolored.has(neighborId)) this.saturationSets.get(neighborId).add(color);
+      }
+    }
+
+    return this.colors;  // Map<instanceId, colorIndex>
+  }
+}
+
+
+================================================================================
+  NOTES FOR AI ANALYSIS
+================================================================================
+
+Questions this codebase is well-suited to answer:
+
+1. COMPLETENESS: Is the rep-tile search complete for all inputs within the
+   time budget, or are there shapes where MRV still explores exponential
+   subtrees? Could Knuth's Algorithm X / dancing links do better?
+
+2. PACKING DENSITY: The frontier-based greedy approach does not backtrack.
+   What is the theoretical density gap between this greedy method and an
+   optimal packing for common polyominoes? Is simulated annealing applicable?
+
+3. TOROIDAL SEAMING: The seed-cell derivation from seed is:
+     u = ((seed * 1664525 + 1013904223) >>> 0) % N
+     v = (above_result * 1664525 + 1013904223) >>> 0 % N
+   (Note: operator precedence bug — the v formula needs parentheses around
+   the modulo. This may cause v to always be 0 on some JS engines.)
+   Does the starting cell significantly affect final density on a torus?
+
+4. SYMMETRY GROUP: The 12-orientation Eisenstein group is correct for
+   polyiamonds (hex cells) but may over-count for polyominoes if the hex
+   grid is being used to represent squares. Confirm lattice/symmetry pairing.
+
+5. COLOUR BOUND: DSatur on planar graphs provably uses ≤ 5 colors.
+   Is there a case where this implementation uses 5 rather than 4?
+   Adding a planar-graph check (e.g. Kuratowski) could guarantee 4-colorability
+   before running DSatur.
+
+================================================================================
+  END OF DOCUMENT
+================================================================================

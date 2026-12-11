@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="google-site-verification" content="u0ukv7Si0ISjM41s6cuNBbfYlCHxdDi-S2-cDmuE8Qs" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, viewport-fit=cover" />
+    <title>AWL Creative Suite — Generative Art, Pendulums & Interactive Visual Tools</title>
+    <meta name="description" content="Browser-based generative art tools: chaotic pendulums, Truchet tile patterns, reaction diffusion, noise animations, and tiling art. Create and export interactive visual experiments in your browser.">
+    <!-- Open Graph / Social sharing -->
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="AWL Creative Suite — Generative Art, Pendulums & Interactive Visual Tools" />
+    <meta property="og:description" content="Browser-based generative art tools: chaotic pendulums, Truchet tile patterns, reaction diffusion, noise animations, and tiling art. Create and export interactive visual experiments in your browser." />
+    <meta property="og:image" content="https://raindrop-canvas-alabudde.replit.app/og-image.jpg" />
+    <meta property="og:image:width" content="1024" />
+    <meta property="og:image:height" content="1024" />
+    <meta property="og:image:alt" content="Generative black and white tiling pattern created with AWL Creative Suite" />
+    <!-- Twitter / X card -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="AWL Creative Suite — Generative Art & Interactive Visual Tools" />
+    <meta name="twitter:description" content="Browser-based generative art: chaotic pendulums, Truchet tiles, reaction diffusion, and noise animations." />
+    <meta name="twitter:image" content="https://raindrop-canvas-alabudde.replit.app/og-image.jpg" />
+    <meta name="theme-color" content="#000000" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="AWL Suite" />
+    <link rel="icon" type="image/png" href="/favicon.png" />
+    <link rel="apple-touch-icon" href="/favicon.png" />
+    <link rel="manifest" href="/manifest.json" />
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Roboto+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <style>
+      html, body { background: #0f172a; margin: 0; padding: 0; }
+    </style>
+    <!-- Register service worker for offline support.
+         The SW uses network-first for HTML and cache-first for hashed assets,
+         so there is no risk of serving stale modules. -->
+    <script>
+      (function() {
+        if (!('serviceWorker' in navigator)) return;
+        window.addEventListener('load', function() {
+          navigator.serviceWorker.register('/sw.js').catch(function() {});
+        });
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

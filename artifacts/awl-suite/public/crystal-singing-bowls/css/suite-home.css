@@ -1,0 +1,38 @@
+/* Suite-only navigation for the isolated Crystal Singing Bowls test copy. */
+#awl-suite-home {
+  position: fixed;
+  top: max(10px, env(safe-area-inset-top));
+  left: max(10px, env(safe-area-inset-left));
+  z-index: 10000;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 0 13px;
+  border: 1px solid #ffd08a;
+  border-radius: 8px;
+  background: #f59e0b;
+  color: #17202b !important;
+  font: 700 14px/1 system-ui, sans-serif;
+  text-decoration: none !important;
+  box-shadow: 0 3px 14px rgb(0 0 0 / 35%);
+  -webkit-tap-highlight-color: transparent;
+}
+
+#awl-suite-home:hover,
+#awl-suite-home:focus-visible {
+  background: #ffc15a;
+  color: #111827 !important;
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
+#awl-suite-home svg {
+  width: 17px;
+  height: 17px;
+  fill: currentColor;
+}
+
+#omg-header {
+  padding-top: 48px;
+}

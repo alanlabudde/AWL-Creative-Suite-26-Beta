@@ -1,0 +1,980 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ── iOS / Safari: prevent copy-paste callout and text-selection on every
+   interactive element. touch-action: manipulation tells Safari this is a
+   discrete tap target — suppresses long-press text menus and double-tap
+   browser zoom on all buttons across the entire app. ── */
+button,
+[role="button"],
+input[type="button"],
+input[type="submit"],
+input[type="reset"] {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
+}
+
+@keyframes spin {
+  from { transform: rotate(0deg); }
+  to   { transform: rotate(360deg); }
+}
+
+/* Screen flash animation */
+@keyframes screen-flash {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.3; }
+}
+
+.animate-screen-flash {
+  animation: screen-flash 0.6s ease-in-out;
+}
+
+/* Heart flash animation */
+@keyframes heart-flash {
+  0%, 100% { opacity: 1; scale: 1; }
+  50% { opacity: 0.4; scale: 1.2; }
+}
+
+.animate-heart-flash {
+  animation: heart-flash 1s ease-in-out infinite;
+}
+
+/* Thermal pulse animation */
+@keyframes thermal-pulse {
+  0% { 
+    color: rgb(120, 50, 50);
+    text-shadow: 0 0 5px rgba(248, 113, 113, 0.2);
+  }
+  50% { 
+    color: rgb(255, 100, 100);
+    text-shadow: 0 0 20px rgba(248, 113, 113, 0.8);
+  }
+  100% { 
+    color: rgb(120, 50, 50);
+    text-shadow: 0 0 5px rgba(248, 113, 113, 0.2);
+  }
+}
+
+.animate-thermal-pulse {
+  animation: thermal-pulse 0.5s ease-in-out infinite;
+}
+
+/* Random blink animation */
+@keyframes random-blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.3; }
+}
+
+.animate-random-blink {
+  animation: random-blink var(--blink-duration, 2s) ease-in-out infinite;
+}
+
+/* Jackpot flash animation */
+@keyframes scf-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50%       { opacity: 0.3; transform: scale(0.7); }
+}
+
+@keyframes scf-dialogue-in {
+  from { opacity: 0; transform: translateY(-6px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes jackpot-flash {
+  0%, 100% { 
+    opacity: 1;
+    transform: scale(1);
+    filter: brightness(1);
+  }
+  25% { 
+    opacity: 0.8;
+    transform: scale(1.05);
+    filter: brightness(1.5);
+  }
+  50% { 
+    opacity: 1;
+    transform: scale(1);
+    filter: brightness(2);
+  }
+  75% { 
+    opacity: 0.9;
+    transform: scale(1.03);
+    filter: brightness(1.3);
+  }
+}
+
+.animate-jackpot-flash {
+  animation: jackpot-flash 0.3s ease-in-out infinite;
+}
+
+/* Oracle Bone Script Fonts */
+@font-face {
+  font-family: 'Jingyuan Oracle Bone';
+  src: url('/fonts/jingyuan-oracle-bone.ttf') format('truetype');
+  font-weight: normal;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Hanyi Oracle Bone';
+  src: url('/fonts/hanyi-oracle-bone-github.ttf') format('truetype');
+  font-weight: normal;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Jingyuan Official';
+  src: url('/fonts/jingyuan-official.ttf') format('truetype');
+  font-weight: normal;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Hobo Signs';
+  src: url('/fonts/hobo-signs.ttf') format('truetype');
+  font-weight: normal;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* LIGHT MODE */
+:root {
+  --button-outline: rgba(0,0,0, .10);
+  --badge-outline: rgba(0,0,0, .05);
+  --opaque-button-border-intensity: -8;
+  --elevate-1: rgba(0,0,0, .03);
+  --elevate-2: rgba(0,0,0, .08);
+  --background: 0 0% 100%;
+  --foreground: 0 0% 10%;
+  --border: 0 0% 90%;
+  --card: 0 0% 98%;
+  --card-foreground: 0 0% 10%;
+  --card-border: 0 0% 94%;
+  --sidebar: 0 0% 96%;
+  --sidebar-foreground: 0 0% 10%;
+  --sidebar-border: 0 0% 92%;
+  --sidebar-primary: 210 85% 45%;
+  --sidebar-primary-foreground: 210 85% 98%;
+  --sidebar-accent: 0 0% 92%;
+  --sidebar-accent-foreground: 0 0% 10%;
+  --sidebar-ring: 210 85% 45%;
+  --popover: 0 0% 95%;
+  --popover-foreground: 0 0% 10%;
+  --popover-border: 0 0% 91%;
+  --primary: 210 85% 45%;
+  --primary-foreground: 210 85% 98%;
+  --secondary: 0 0% 88%;
+  --secondary-foreground: 0 0% 10%;
+  --muted: 0 0% 90%;
+  --muted-foreground: 0 0% 30%;
+  --accent: 210 15% 92%;
+  --accent-foreground: 210 15% 15%;
+  --destructive: 0 75% 42%;
+  --destructive-foreground: 0 75% 98%;
+  --input: 0 0% 75%;
+  --ring: 210 85% 45%;
+  --chart-1: 210 85% 40%;
+  --chart-2: 180 70% 38%;
+  --chart-3: 270 60% 42%;
+  --chart-4: 45 85% 45%;
+  --chart-5: 330 75% 45%;
+  --font-sans: 'Inter', sans-serif;
+  --font-serif: Georgia, serif;
+  --font-mono: Roboto Mono, monospace;
+  --radius: .5rem;
+  --shadow-2xs: 0px 2px 0px 0px hsl(0 0% 0% / 0.00);
+  --shadow-xs: 0px 2px 0px 0px hsl(0 0% 0% / 0.00);
+  --shadow-sm: 0px 2px 0px 0px hsl(0 0% 0% / 0.00), 0px 1px 2px -1px hsl(0 0% 0% / 0.00);
+  --shadow: 0px 2px 0px 0px hsl(0 0% 0% / 0.00), 0px 1px 2px -1px hsl(0 0% 0% / 0.00);
+  --shadow-md: 0px 2px 0px 0px hsl(0 0% 0% / 0.00), 0px 2px 4px -1px hsl(0 0% 0% / 0.00);
+  --shadow-lg: 0px 2px 0px 0px hsl(0 0% 0% / 0.00), 0px 4px 6px -1px hsl(0 0% 0% / 0.00);
+  --shadow-xl: 0px 2px 0px 0px hsl(0 0% 0% / 0.00), 0px 8px 10px -1px hsl(0 0% 0% / 0.00);
+  --shadow-2xl: 0px 2px 0px 0px hsl(0 0% 0% / 0.00);
+  --tracking-normal: 0em;
+  --spacing: 0.25rem;
+
+/* Fallback for older browsers */
+  --sidebar-primary-border: hsl(var(--sidebar-primary));
+  --sidebar-primary-border: hsl(from hsl(var(--sidebar-primary)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
+
+  /* Fallback for older browsers */
+  --sidebar-accent-border: hsl(var(--sidebar-accent));
+  --sidebar-accent-border: hsl(from hsl(var(--sidebar-accent)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
+
+  /* Fallback for older browsers */
+  --primary-border: hsl(var(--primary));
+  --primary-border: hsl(from hsl(var(--primary)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
+
+  /* Fallback for older browsers */
+  --secondary-border: hsl(var(--secondary));
+  --secondary-border: hsl(from hsl(var(--secondary)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
+
+  /* Fallback for older browsers */
+  --muted-border: hsl(var(--muted));
+  --muted-border: hsl(from hsl(var(--muted)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
+
+  /* Fallback for older browsers */
+  --accent-border: hsl(var(--accent));
+  --accent-border: hsl(from hsl(var(--accent)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
+
+  /* Fallback for older browsers */
+  --destructive-border: hsl(var(--destructive));
+  --destructive-border: hsl(from hsl(var(--destructive)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
+}
+
+.dark {
+  --button-outline: rgba(255,255,255, .10);
+  --badge-outline: rgba(255,255,255, .05);
+  --opaque-button-border-intensity: 9;
+  --elevate-1: rgba(255,255,255, .04);
+  --elevate-2: rgba(255,255,255, .09);
+  --background: 0 0% 8%;
+  --foreground: 0 0% 95%;
+  --border: 0 0% 18%;
+  --card: 0 0% 10%;
+  --card-foreground: 0 0% 95%;
+  --card-border: 0 0% 14%;
+  --sidebar: 0 0% 12%;
+  --sidebar-foreground: 0 0% 95%;
+  --sidebar-border: 0 0% 16%;
+  --sidebar-primary: 210 85% 55%;
+  --sidebar-primary-foreground: 210 85% 98%;
+  --sidebar-accent: 0 0% 16%;
+  --sidebar-accent-foreground: 0 0% 95%;
+  --sidebar-ring: 210 85% 55%;
+  --popover: 0 0% 14%;
+  --popover-foreground: 0 0% 95%;
+  --popover-border: 0 0% 18%;
+  --primary: 210 85% 30%;
+  --primary-foreground: 210 85% 98%;
+  --secondary: 0 0% 18%;
+  --secondary-foreground: 0 0% 95%;
+  --muted: 0 0% 16%;
+  --muted-foreground: 0 0% 70%;
+  --accent: 210 15% 18%;
+  --accent-foreground: 210 15% 90%;
+  --destructive: 0 75% 32%;
+  --destructive-foreground: 0 75% 98%;
+  --input: 0 0% 30%;
+  --ring: 210 85% 55%;
+  --chart-1: 210 85% 65%;
+  --chart-2: 180 70% 68%;
+  --chart-3: 270 60% 70%;
+  --chart-4: 45 85% 70%;
+  --chart-5: 330 75% 68%;
+  --shadow-2xs: 0px 2px 0px 0px hsl(0 0% 0% / 0.00);
+  --shadow-xs: 0px 2px 0px 0px hsl(0 0% 0% / 0.00);
+  --shadow-sm: 0px 2px 0px 0px hsl(0 0% 0% / 0.00), 0px 1px 2px -1px hsl(0 0% 0% / 0.00);
+  --shadow: 0px 2px 0px 0px hsl(0 0% 0% / 0.00), 0px 1px 2px -1px hsl(0 0% 0% / 0.00);
+  --shadow-md: 0px 2px 0px 0px hsl(0 0% 0% / 0.00), 0px 2px 4px -1px hsl(0 0% 0% / 0.00);
+  --shadow-lg: 0px 2px 0px 0px hsl(0 0% 0% / 0.00), 0px 4px 6px -1px hsl(0 0% 0% / 0.00);
+  --shadow-xl: 0px 2px 0px 0px hsl(0 0% 0% / 0.00), 0px 8px 10px -1px hsl(0 0% 0% / 0.00);
+  --shadow-2xl: 0px 2px 0px 0px hsl(0 0% 0% / 0.00);
+
+/* Fallback for older browsers */
+  --sidebar-primary-border: hsl(var(--sidebar-primary));
+  --sidebar-primary-border: hsl(from hsl(var(--sidebar-primary)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
+
+  /* Fallback for older browsers */
+  --sidebar-accent-border: hsl(var(--sidebar-accent));
+  --sidebar-accent-border: hsl(from hsl(var(--sidebar-accent)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
+
+  /* Fallback for older browsers */
+  --primary-border: hsl(var(--primary));
+  --primary-border: hsl(from hsl(var(--primary)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
+
+  /* Fallback for older browsers */
+  --secondary-border: hsl(var(--secondary));
+  --secondary-border: hsl(from hsl(var(--secondary)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
+
+  /* Fallback for older browsers */
+  --muted-border: hsl(var(--muted));
+  --muted-border: hsl(from hsl(var(--muted)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
+
+  /* Fallback for older browsers */
+  --accent-border: hsl(var(--accent));
+  --accent-border: hsl(from hsl(var(--accent)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
+
+  /* Fallback for older browsers */
+  --destructive-border: hsl(var(--destructive));
+  --destructive-border: hsl(from hsl(var(--destructive)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply font-sans antialiased bg-background text-foreground;
+  }
+}
+
+/**
+ * Using the elevate system.
+ * Automatic contrast adjustment.
+ *
+ * <element className="hover-elevate" />
+ * <element className="active-elevate-2" />
+ *
+ * // Using the tailwind utility when a data attribute is "on"
+ * <element className="toggle-elevate data-[state=on]:toggle-elevated" />
+ * // Or manually controlling the toggle state
+ * <element className="toggle-elevate toggle-elevated" />
+ *
+ * Elevation systems have to handle many states.
+ * - not-hovered, vs. hovered vs. active  (three mutually exclusive states)
+ * - toggled or not
+ * - focused or not (this is not handled with these utilities)
+ *
+ * Even without handling focused or not, this is six possible combinations that
+ * need to be distinguished from eachother visually.
+ */
+@layer utilities {
+
+  /* Hide ugly search cancel button in Chrome until we can style it properly */
+  input[type="search"]::-webkit-search-cancel-button {
+    @apply hidden;
+  }
+
+  /* Placeholder styling for contentEditable div */
+  [contenteditable][data-placeholder]:empty::before {
+    content: attr(data-placeholder);
+    color: hsl(var(--muted-foreground));
+    pointer-events: none;
+  }
+
+  /* .no-default-hover-elevate/no-default-active-elevate is an escape hatch so consumers of
+   * buttons/badges can remove the automatic brightness adjustment on interactions
+   * and program their own. */
+  .no-default-hover-elevate {}
+
+  .no-default-active-elevate {}
+
+
+  /**
+   * Toggleable backgrounds go behind the content. Hoverable/active goes on top.
+   * This way they can stack/compound. Both will overlap the parent's borders!
+   * So borders will be automatically adjusted both on toggle, and hover/active,
+   * and they will be compounded.
+   */
+  .toggle-elevate::before,
+  .toggle-elevate-2::before {
+    content: "";
+    pointer-events: none;
+    position: absolute;
+    inset: 0px;
+    /*border-radius: inherit;   match rounded corners */
+    border-radius: inherit;
+    z-index: -1;
+    /* sits behind content but above backdrop */
+  }
+
+  .toggle-elevate.toggle-elevated::before {
+    background-color: var(--elevate-2);
+  }
+
+  /* If there's a 1px border, adjust the inset so that it covers that parent's border */
+  [class~="border"].toggle-elevate::before {
+    inset: -1px;
+  }
+
+  /* Does not work on elements with overflow:hidden! */
+  .hover-elevate:not(.no-default-hover-elevate),
+  .active-elevate:not(.no-default-active-elevate),
+  .hover-elevate-2:not(.no-default-hover-elevate),
+  .active-elevate-2:not(.no-default-active-elevate) {
+    position: relative;
+    z-index: 0;
+  }
+
+  .hover-elevate:not(.no-default-hover-elevate)::after,
+  .active-elevate:not(.no-default-active-elevate)::after,
+  .hover-elevate-2:not(.no-default-hover-elevate)::after,
+  .active-elevate-2:not(.no-default-active-elevate)::after {
+    content: "";
+    pointer-events: none;
+    position: absolute;
+    inset: 0px;
+    /*border-radius: inherit;   match rounded corners */
+    border-radius: inherit;
+    z-index: 999;
+    /* sits in front of content */
+  }
+
+  .hover-elevate:hover:not(.no-default-hover-elevate)::after,
+  .active-elevate:active:not(.no-default-active-elevate)::after {
+    background-color: var(--elevate-1);
+  }
+
+  .hover-elevate-2:hover:not(.no-default-hover-elevate)::after,
+  .active-elevate-2:active:not(.no-default-active-elevate)::after {
+    background-color: var(--elevate-2);
+  }
+
+  /* If there's a 1px border, adjust the inset so that it covers that parent's border */
+  [class~="border"].hover-elevate:not(.no-hover-interaction-elevate)::after,
+  [class~="border"].active-elevate:not(.no-active-interaction-elevate)::after,
+  [class~="border"].hover-elevate-2:not(.no-hover-interaction-elevate)::after,
+  [class~="border"].active-elevate-2:not(.no-active-interaction-elevate)::after,
+  [class~="border"].hover-elevate:not(.no-hover-interaction-elevate)::after {
+    inset: -1px;
+  }
+
+  /* Thermal blinking animation */
+  @keyframes thermal-pulse {
+    0%, 100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.4;
+    }
+  }
+
+  .animate-pulse-thermal {
+    animation: thermal-pulse 1s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+  }
+
+  /* Home button blink animation */
+  @keyframes blink-home {
+    0%, 100% {
+      opacity: 1;
+      box-shadow: 0 0 20px rgba(249, 115, 22, 0.8);
+    }
+    50% {
+      opacity: 0.3;
+      box-shadow: 0 0 40px rgba(249, 115, 22, 1);
+    }
+  }
+
+  .animate-blink-home {
+    animation: blink-home 0.6s ease-in-out;
+  }
+}
+
+/* Control panel scrollbar - Mac-style chunky scrollbar */
+.control-panel {
+  scrollbar-width: auto;
+  scrollbar-color: #64748b #0f172a;
+}
+
+.control-panel::-webkit-scrollbar {
+  width: 20px;
+}
+
+.control-panel::-webkit-scrollbar-track {
+  background: #0f172a;
+}
+
+.control-panel::-webkit-scrollbar-thumb {
+  background: #64748b;
+  border-radius: 10px;
+  border: 2px solid #0f172a;
+}
+
+.control-panel::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+  border: 2px solid #0f172a;
+}
+
+.control-panel::-webkit-scrollbar-thumb:active {
+  background: #cbd5e1;
+}
+
+/* Rough-cut obsidian bevel surrounds a polished black Heisenberg face. */
+.heisenberg-obsidian-launch {
+  position: relative;
+  isolation: isolate;
+  border: 0 !important;
+  border-radius: 0 !important;
+  color: #fff !important;
+  clip-path: polygon(0 17px, 8px 7px, 20px 2px, 43% 0, 74% 2px, calc(100% - 12px) 0,
+    100% 13px, calc(100% - 2px) 47%, 100% calc(100% - 13px), calc(100% - 13px) 100%,
+    67% calc(100% - 2px), 38% 100%, 12px calc(100% - 1px), 2px calc(100% - 13px), 4px 51%);
+  background: conic-gradient(from 20deg at 50% 50%,
+    #14151a 0deg 17deg, #5e646f 17deg 37deg, #24272e 37deg 65deg,
+    #08090c 65deg 109deg, #454a55 109deg 128deg, #111217 128deg 165deg,
+    #343841 165deg 187deg, #07080b 187deg 224deg, #4c515c 224deg 243deg,
+    #1b1d24 243deg 279deg, #8a8e98 279deg 291deg, #30343e 291deg 319deg,
+    #626773 319deg 335deg, #17191f 335deg 360deg) !important;
+  text-shadow: 0 1px 3px #000;
+  transition: transform 100ms ease, filter 120ms ease;
+}
+
+.heisenberg-obsidian-launch::before {
+  content: "";
+  position: absolute;
+  z-index: 0;
+  inset: 8px;
+  pointer-events: none;
+  clip-path: polygon(0 10px, 9px 1px, 39% 0, 76% 1px, calc(100% - 7px) 0,
+    100% 8px, calc(100% - 1px) 71%, calc(100% - 7px) 100%,
+    54% calc(100% - 1px), 7px 100%, 0 calc(100% - 8px), 1px 43%);
+  background:
+    linear-gradient(157deg, transparent 12%, rgba(226, 231, 244, .24) 14%, rgba(166, 178, 199, .07) 20%, transparent 32%),
+    radial-gradient(ellipse at 24% 0%, rgba(185, 197, 221, .24), transparent 58%),
+    linear-gradient(128deg, #08090c 0%, #1c1e24 22%, #08090c 45%, #010103 68%, #111219 100%);
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, .3), inset 0 -2px 3px #000;
+}
+
+.heisenberg-obsidian-launch::after {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(180deg, #c0c4cf, #252831 55%, #737a89);
+  clip-path: polygon(0 17px, 8px 7px, 20px 2px, 15px 9px, 6px 21px, 8px 49%, 2px 84%, 4px 51%);
+  opacity: .65;
+}
+
+.heisenberg-obsidian-launch > span {
+  position: relative;
+  z-index: 2;
+}
+
+.heisenberg-obsidian-launch:hover { filter: brightness(1.16); }
+.heisenberg-obsidian-launch:active { transform: translateY(2px); }
+.heisenberg-obsidian-launch:focus-visible { background: #e1e7ff !important; }
+
+@media (prefers-reduced-motion: reduce) {
+  .heisenberg-obsidian-launch { transition: none; }
+}
+
+/* ZZFXMOD's rounded, semi-shiny gray silver keeps its launcher dimensions. */
+.zzfxmod-suite-launch {
+  border-radius: 22px !important;
+  border-color: #727272 !important;
+  color: #0030f5 !important;
+  background:
+    linear-gradient(90deg, rgba(25, 25, 25, .32), transparent 13%, transparent 87%, rgba(25, 25, 25, .26)),
+    radial-gradient(ellipse at 27% 0%, rgba(255, 255, 255, .75), transparent 47%),
+    repeating-linear-gradient(0deg, rgba(255, 255, 255, .045) 0 1px, rgba(0, 0, 0, .035) 1px 2px, transparent 2px 4px),
+    linear-gradient(155deg, #626262 0%, #ededed 14%, #bcbcbc 31%, #cdcdcd 48%, #e2e2e2 55%, #b2b2b2 74%, #676767 94%, #d6d6d6 100%) !important;
+  box-shadow:
+    inset 0 2px 2px rgba(255, 255, 255, .98),
+    inset 1px 0 1px rgba(255, 255, 255, .65),
+    inset 0 -3px 4px rgba(0, 0, 0, .48),
+    0 3px 0 #525252,
+    0 8px 15px rgba(0, 0, 0, .34) !important;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, .8);
+  transition: transform 100ms ease, box-shadow 100ms ease, filter 100ms ease;
+}
+
+.zzfxmod-suite-launch:hover {
+  filter: brightness(1.035);
+}
+
+.zzfxmod-suite-launch:active {
+  transform: translateY(2px);
+  filter: brightness(.98);
+  box-shadow:
+    inset 0 1px 3px rgba(0, 0, 0, .3),
+    0 1px 0 #525252,
+    0 3px 7px rgba(0, 0, 0, .22) !important;
+}
+
+.zzfxmod-suite-launch:focus-visible {
+  outline: 3px solid #719ccc;
+  outline-offset: 5px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .zzfxmod-suite-launch { transition: none; }
+}
+
+/* SAMMY's double-height launcher uses a compact classic Macintosh button face. */
+.sammy-suite-launch {
+  height: 6rem !important;
+  min-height: 6rem !important;
+  border: 2px solid #171717 !important;
+  border-radius: 6px !important;
+  background: linear-gradient(180deg, #fffef9 0%, #f0eee6 48%, #d9d7ce 100%) !important;
+  color: #171717 !important;
+  box-shadow: inset 1px 1px 0 #fff, inset -1px -1px 0 #77746c, 3px 3px 0 #171717 !important;
+  transition: transform 80ms ease, box-shadow 80ms ease, background 80ms ease !important;
+}
+
+.sammy-suite-launch:hover {
+  background: linear-gradient(180deg, #fff 0%, #f6f4ec 48%, #e1dfd6 100%) !important;
+  color: #171717 !important;
+}
+
+.sammy-suite-launch:active {
+  transform: translate(2px, 2px);
+  box-shadow: inset 1px 1px 2px #77746c, 1px 1px 0 #171717 !important;
+}
+
+.sammy-suite-launch-kicker,
+.sammy-suite-launch-caption {
+  font-size: 9px;
+  line-height: 1;
+}
+
+.sammy-suite-launch-kicker {
+  letter-spacing: .1em;
+}
+
+.sammy-suite-launch-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 19px;
+  line-height: 1;
+  letter-spacing: .12em;
+}
+
+.sammy-suite-launch-mark {
+  display: inline-grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border: 1px solid #171717;
+  background: #171717;
+  color: #f5f2e9;
+  box-shadow: inset 1px 1px 0 #777, 1px 1px 0 #171717;
+  font-size: 14px;
+  font-weight: 900;
+  letter-spacing: -.1em;
+}
+
+.sammy-suite-launch-caption {
+  color: #45443f;
+}
+
+/* Two homepage launchers use a translucent, illuminated push-button experiment. */
+.suite-light-push {
+  --push-glass: rgba(38, 25, 76, .56);
+  --push-edge: rgba(213, 193, 255, .92);
+  --push-depth: #2b1b55;
+  --push-text: #fbf8ff;
+  --push-glow: rgba(167, 139, 250, .52);
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  height: 9rem !important;
+  min-height: 9rem !important;
+  border: 1px solid var(--push-edge) !important;
+  border-radius: 12px !important;
+  color: var(--push-text) !important;
+  background:
+    radial-gradient(ellipse at 50% 72%, var(--push-glow) 0%, transparent 58%),
+    linear-gradient(180deg, rgba(255, 255, 255, .23), rgba(255, 255, 255, .045) 38%, rgba(0, 0, 0, .2)),
+    var(--push-glass) !important;
+  -webkit-backdrop-filter: blur(7px) saturate(1.35);
+  backdrop-filter: blur(7px) saturate(1.35);
+  box-shadow:
+    0 7px 0 var(--push-depth),
+    0 13px 23px rgba(0, 0, 0, .42),
+    inset 0 1px 1px rgba(255, 255, 255, .76),
+    inset 0 -3px 8px rgba(0, 0, 0, .25),
+    inset 0 0 22px var(--push-glow);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, .72), 0 0 11px var(--push-glow);
+  transform: translateY(0);
+  transition: transform 110ms ease, box-shadow 110ms ease, filter 110ms ease;
+}
+
+.suite-light-push::before {
+  content: "";
+  position: absolute;
+  z-index: 0;
+  inset: 2px 3px auto;
+  height: 28%;
+  border-radius: 9px 9px 55% 55%;
+  background: linear-gradient(180deg, rgba(255, 255, 255, .34), rgba(255, 255, 255, .02));
+  pointer-events: none;
+}
+
+.suite-light-push::after {
+  content: "";
+  position: absolute;
+  z-index: 0;
+  left: 50%;
+  bottom: 8px;
+  width: 38px;
+  height: 2px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .92);
+  box-shadow: 0 0 5px 2px var(--push-glow), 0 0 17px 5px var(--push-glow);
+  opacity: .9;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.suite-light-push > * {
+  position: relative;
+  z-index: 1;
+}
+
+.suite-light-push--violet {
+  --push-glass: rgba(50, 31, 91, .54);
+  --push-edge: rgba(211, 192, 255, .94);
+  --push-depth: #302060;
+  --push-glow: rgba(171, 132, 255, .58);
+}
+
+.suite-light-push--amber {
+  --push-glass: rgba(91, 29, 20, .56);
+  --push-edge: rgba(255, 180, 137, .94);
+  --push-depth: #61251b;
+  --push-text: #fff4e8;
+  --push-glow: rgba(255, 120, 61, .58);
+}
+
+.suite-light-push:hover {
+  color: var(--push-text) !important;
+  filter: brightness(1.16) saturate(1.12);
+  transform: translateY(-2px);
+  box-shadow:
+    0 9px 0 var(--push-depth),
+    0 17px 29px rgba(0, 0, 0, .48),
+    inset 0 1px 2px rgba(255, 255, 255, .9),
+    inset 0 -3px 8px rgba(0, 0, 0, .2),
+    inset 0 0 30px var(--push-glow);
+}
+
+.suite-light-push:active {
+  filter: brightness(1.08);
+  transform: translateY(6px);
+  box-shadow:
+    0 1px 0 var(--push-depth),
+    0 4px 9px rgba(0, 0, 0, .42),
+    inset 0 2px 5px rgba(0, 0, 0, .36),
+    inset 0 0 25px var(--push-glow);
+}
+
+.suite-light-push:focus-visible {
+  outline: 3px solid rgba(255, 255, 255, .95);
+  outline-offset: 5px;
+}
+
+/* Chaotic Pendulum launcher: triple the single-height button, with reflective glass and subtle grain. */
+.suite-pendulum-glass {
+  position: relative !important;
+  isolation: isolate;
+  overflow: hidden;
+  height: 9rem !important;
+  min-height: 9rem !important;
+  border: 1px solid rgba(255, 221, 174, .95) !important;
+  border-radius: 14px !important;
+  color: #fff8ec !important;
+  background:
+    radial-gradient(ellipse at 50% 78%, rgba(255, 130, 55, .5), transparent 58%),
+    linear-gradient(145deg, rgba(255, 235, 199, .32), rgba(246, 124, 55, .13) 32%, rgba(74, 26, 14, .42)),
+    rgba(119, 49, 23, .82) !important;
+  -webkit-backdrop-filter: blur(8px) saturate(1.45);
+  backdrop-filter: blur(8px) saturate(1.45);
+  box-shadow:
+    0 8px 0 #582516,
+    0 15px 26px rgba(0, 0, 0, .44),
+    inset 0 1px 2px rgba(255, 255, 255, .84),
+    inset 0 -4px 9px rgba(31, 10, 4, .38),
+    inset 0 0 24px rgba(255, 151, 75, .35);
+  text-shadow: 0 1px 5px rgba(31, 10, 4, .85), 0 0 12px rgba(255, 180, 111, .38);
+  transition: transform 120ms ease, box-shadow 120ms ease, filter 120ms ease;
+}
+
+.suite-pendulum-glass::before {
+  content: "";
+  position: absolute;
+  z-index: 0;
+  inset: 2px 3px auto;
+  height: 40%;
+  border-radius: 11px 11px 55% 55%;
+  background: linear-gradient(180deg, rgba(255, 255, 255, .52), rgba(255, 255, 255, .08) 56%, transparent);
+  pointer-events: none;
+}
+
+.suite-pendulum-glass::after {
+  content: "";
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  border-radius: inherit;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.82' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.34'/%3E%3C/svg%3E");
+  background-size: 112px 112px;
+  mix-blend-mode: soft-light;
+  opacity: .24;
+  pointer-events: none;
+}
+
+.suite-pendulum-glass > * {
+  position: relative;
+  z-index: 1;
+}
+
+.suite-pendulum-glass:hover {
+  color: #fff8ec !important;
+  filter: brightness(1.13) saturate(1.08);
+  transform: translateY(-2px);
+  box-shadow:
+    0 10px 0 #582516,
+    0 19px 31px rgba(0, 0, 0, .5),
+    inset 0 1px 2px rgba(255, 255, 255, .94),
+    inset 0 -4px 9px rgba(31, 10, 4, .32),
+    inset 0 0 30px rgba(255, 151, 75, .48);
+}
+
+.suite-pendulum-glass:active {
+  transform: translateY(6px);
+  box-shadow: 0 2px 0 #582516, 0 5px 10px rgba(0, 0, 0, .42), inset 0 2px 6px rgba(31, 10, 4, .48);
+}
+
+.suite-pendulum-glass:focus-visible {
+  outline: 3px solid rgba(255, 244, 224, .98);
+  outline-offset: 5px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .suite-light-push, .suite-pendulum-glass {
+    transition: none;
+  }
+}
+
+/* The Approximation Again launcher is a separate raised cap seated in a bezel. */
+.suite-isometric-launch {
+  --push-glass: rgba(50, 31, 91, .58);
+  --push-edge: rgba(211, 192, 255, .94);
+  --push-depth: #302060;
+  --push-text: #fbf8ff;
+  --push-glow: rgba(171, 132, 255, .62);
+  position: relative !important;
+  isolation: isolate;
+  display: flex !important;
+  align-items: stretch !important;
+  justify-content: stretch !important;
+  overflow: visible !important;
+  width: 100%;
+  height: 9rem !important;
+  min-height: 9rem !important;
+  padding: 10px !important;
+  border: 2px solid rgba(194, 168, 255, .76) !important;
+  border-radius: 8px !important;
+  color: var(--push-text) !important;
+  background:
+    linear-gradient(145deg, rgba(114, 88, 165, .58), rgba(32, 22, 56, .86) 60%, rgba(16, 13, 28, .96)) !important;
+  -webkit-backdrop-filter: blur(8px) saturate(1.3);
+  backdrop-filter: blur(8px) saturate(1.3);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, .36),
+    inset 0 -3px 6px rgba(0, 0, 0, .52),
+    0 4px 0 #171126,
+    0 9px 19px rgba(0, 0, 0, .48);
+  transition: box-shadow 120ms ease, filter 120ms ease;
+}
+
+.suite-isometric-launch::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  right: 12px;
+  bottom: 5px;
+  width: 30px;
+  height: 2px;
+  border-radius: 999px;
+  background: rgba(235, 222, 255, .95);
+  box-shadow: 0 0 5px 2px var(--push-glow), 0 0 15px 5px var(--push-glow);
+  pointer-events: none;
+}
+
+.suite-isometric-launch::after {
+  content: "";
+  position: absolute;
+  z-index: 0;
+  inset: 8px;
+  border: 1px solid rgba(8, 5, 20, .78);
+  border-radius: 4px;
+  background: linear-gradient(180deg, rgba(8, 6, 20, .48), rgba(27, 17, 49, .28));
+  box-shadow: inset 0 3px 8px rgba(0, 0, 0, .54), inset 0 0 10px rgba(9, 5, 23, .48);
+  pointer-events: none;
+}
+
+.suite-isometric-cap {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  width: 100%;
+  height: 100%;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid rgba(231, 220, 255, .92);
+  border-radius: 4px;
+  color: var(--push-text);
+  background:
+    radial-gradient(ellipse at 50% 70%, var(--push-glow) 0%, transparent 62%),
+    linear-gradient(160deg, rgba(255, 255, 255, .28), rgba(255, 255, 255, .06) 36%, rgba(16, 9, 35, .34)),
+    var(--push-glass);
+  -webkit-backdrop-filter: blur(6px) saturate(1.4);
+  backdrop-filter: blur(6px) saturate(1.4);
+  box-shadow:
+    4px 12px 0 var(--push-depth),
+    6px 16px 6px rgba(0, 0, 0, .42),
+    inset 0 1px 1px rgba(255, 255, 255, .88),
+    inset 0 -2px 7px rgba(0, 0, 0, .24),
+    inset 0 0 19px var(--push-glow);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, .82), 0 0 10px var(--push-glow);
+  transform: translate3d(-3px, -12px, 0);
+  transition: transform 220ms cubic-bezier(.34, 1.42, .64, 1), box-shadow 190ms ease, filter 130ms ease;
+}
+
+.suite-isometric-label {
+  display: block;
+  width: 100%;
+  color: #fff !important;
+  font-size: 1.125rem;
+  font-weight: 800;
+  text-align: center;
+}
+
+.suite-isometric-launch:hover {
+  filter: brightness(1.12) saturate(1.12);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, .46),
+    inset 0 -3px 6px rgba(0, 0, 0, .48),
+    0 4px 0 #171126,
+    0 12px 24px rgba(0, 0, 0, .5);
+}
+
+.suite-isometric-launch:hover .suite-isometric-cap {
+  filter: brightness(1.12);
+  transform: translate3d(-4px, -14px, 0);
+  box-shadow:
+    4px 14px 0 var(--push-depth),
+    6px 18px 8px rgba(0, 0, 0, .44),
+    inset 0 1px 1px rgba(255, 255, 255, .96),
+    inset 0 -2px 7px rgba(0, 0, 0, .2),
+    inset 0 0 26px var(--push-glow);
+}
+
+.suite-isometric-launch:active .suite-isometric-cap {
+  filter: brightness(1.04);
+  transform: translate3d(3px, 3px, 0);
+  box-shadow:
+    1px 1px 0 var(--push-depth),
+    2px 3px 3px rgba(0, 0, 0, .34),
+    inset 0 2px 5px rgba(0, 0, 0, .32),
+    inset 0 0 21px var(--push-glow);
+  transition-duration: 55ms, 55ms, 80ms;
+  transition-timing-function: ease-in, ease-in, ease-out;
+}
+
+.suite-isometric-launch:focus-visible {
+  outline: 3px solid rgba(255, 255, 255, .95);
+  outline-offset: 5px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .suite-isometric-launch,
+  .suite-isometric-cap {
+    transition: none;
+  }
+}

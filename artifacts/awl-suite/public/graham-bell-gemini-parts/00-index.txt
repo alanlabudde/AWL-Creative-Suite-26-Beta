@@ -1,0 +1,170 @@
+GRAHAM BELL — GEMINI PLAIN-TEXT PARTS INDEX
+These are smaller follow-up uploads for the sources Gemini reported missing. They are plain .txt files, not ZIPs.
+Every part ends with a numbered receipt marker; ask Gemini to confirm that marker is present before proceeding.
+Send one or a few relevant parts at a time. Smaller attachments can prevent per-file cutoff but cannot increase Gemini’s total context limit.
+
+=== PARTS ===
+Part 1: Flying World page + Giraffe Mode
+  File: part-01.txt | 61569 bytes | SHA-256 ea0003e7d3b296a80cc6a3b0c5c2b089cc0af380ee008cf12654bc8e2c10a2fc
+  Source files: 3 | source payload 60117 bytes
+    artifacts/awl-suite/src/pages/flying-world/index.tsx
+    artifacts/awl-suite/src/shared/GiraffeBadge.tsx
+    artifacts/awl-suite/src/shared/giraffeMode.ts
+
+Part 2: Surface Editor core files
+  File: part-02.txt | 166105 bytes | SHA-256 82ecf3da22793c15bfc76c2d47ed23e52c663e2708a5f709f46fd1f6566955f3
+  Source files: 9 | source payload 161936 bytes
+    artifacts/awl-suite/src/pages/surface-editor/CubeFspWorkspace.tsx
+    artifacts/awl-suite/src/pages/surface-editor/MeshAppearanceControls.tsx
+    artifacts/awl-suite/src/pages/surface-editor/MixedSizeControls.tsx
+    artifacts/awl-suite/src/pages/surface-editor/MultiPackingControls.tsx
+    artifacts/awl-suite/src/pages/surface-editor/PackingControls.tsx
+    artifacts/awl-suite/src/pages/surface-editor/PolyhedronControls.tsx
+    artifacts/awl-suite/src/pages/surface-editor/PolyhedronNetView.tsx
+    artifacts/awl-suite/src/pages/surface-editor/PolyhedronObjectPicker.tsx
+    artifacts/awl-suite/src/pages/surface-editor/ScatterAttractControls.tsx
+
+Part 3: Surface Editor core files
+  File: part-03.txt | 49079 bytes | SHA-256 64f07f582031d67d5d4076d63688dcc184a9e70f8c922d83f418fc280ed9ab95
+  Source files: 1 | source payload 48296 bytes
+    artifacts/awl-suite/src/pages/surface-editor/SurfaceEditorControls.tsx
+
+Part 4: Surface Editor core files
+  File: part-04.txt | 212037 bytes | SHA-256 8803fd942887f46ab5866499b6972b3ed76ad4bea92daa74dde0c95c1f006e9f
+  Source files: 5 | source payload 209649 bytes
+    artifacts/awl-suite/src/pages/surface-editor/SurfaceRenderer.ts
+    artifacts/awl-suite/src/pages/surface-editor/TheaterRoomControls.tsx
+    artifacts/awl-suite/src/pages/surface-editor/cubeFsp.ts
+    artifacts/awl-suite/src/pages/surface-editor/cubeFspAppearance.ts
+    artifacts/awl-suite/src/pages/surface-editor/cubeFspExact.ts
+
+Part 5: Surface Editor core files
+  File: part-05.txt | 190883 bytes | SHA-256 d4a778b881bbcd8e4a55fafca8f3a5a0de0c8a70d59560bc4f20589657ea22e9
+  Source files: 9 | source payload 186868 bytes
+    artifacts/awl-suite/src/pages/surface-editor/cubeFspExact.worker.ts
+    artifacts/awl-suite/src/pages/surface-editor/cubeFspManual.ts
+    artifacts/awl-suite/src/pages/surface-editor/cubeFspPerfect21.ts
+    artifacts/awl-suite/src/pages/surface-editor/cubeFspRelax.ts
+    artifacts/awl-suite/src/pages/surface-editor/cubeFspRelax.worker.ts
+    artifacts/awl-suite/src/pages/surface-editor/depthRange.ts
+    artifacts/awl-suite/src/pages/surface-editor/index.tsx
+    artifacts/awl-suite/src/pages/surface-editor/objectSelection.ts
+    artifacts/awl-suite/src/pages/surface-editor/polyhedron-palette.ts
+
+Part 6: Surface Editor core files
+  File: part-06.txt | 88103 bytes | SHA-256 2340fe349954a77b62c8d073effbf96af778a72f8a52a93542b178830fef8203
+  Source files: 10 | source payload 83696 bytes
+    artifacts/awl-suite/src/pages/surface-editor/polyhedronAdapter.ts
+    artifacts/awl-suite/src/pages/surface-editor/polyhedronLibrary.ts
+    artifacts/awl-suite/src/pages/surface-editor/polyhedronNet.ts
+    artifacts/awl-suite/src/pages/surface-editor/polyhedronPhysics.ts
+    artifacts/awl-suite/src/pages/surface-editor/scenePhysics.ts
+    artifacts/awl-suite/src/pages/surface-editor/sceneVolume.ts
+    artifacts/awl-suite/src/pages/surface-editor/space-filling.ts
+    artifacts/awl-suite/src/pages/surface-editor/studio-history.ts
+    artifacts/awl-suite/src/pages/surface-editor/surfaceMath.ts
+    artifacts/awl-suite/src/pages/surface-editor/tileCompositor.ts
+
+Part 7: SDF Workshop
+  File: part-07.txt | 210082 bytes | SHA-256 06cac821436bd7f9cece43d793b4b9930813a1a4f34e559131a3f8c0f98fda8b
+  Source files: 29 | source payload 196902 bytes
+    artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/BiomorphicPedalboard.tsx
+    artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/ClassicScrollbar.tsx
+    artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/ObjectLibrary.tsx
+    artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/README.md
+    artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/SaveObjectButton.tsx
+    artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/SdfPreview.tsx
+    artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/SdfWorkshop.tsx
+    artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/StageObjectControls.tsx
+    artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/biomorphic-pedalboard.css
+    artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/biomorphicVolume.ts
+    artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/biomorphicWarp.ts
+    artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/blender.ts
+    artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/cages.ts
+    artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/client.ts
+    artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/conwayCruncher.ts
+    artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/engine.test.ts
+    artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/extract.ts
+    artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/libraryStage.ts
+    artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/nodeAssignments.ts
+    artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/object-library.css
+    artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/objectRecipe.ts
+    artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/objectSetStore.test.ts
+    artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/objectSetStore.ts
+    artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/orderFinder.test.ts
+    artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/orderFinder.ts
+    artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/orderMeshSafety.ts
+    artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/sdf-workshop.css
+    artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/smartGlb.ts
+    artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/stageAdapter.ts
+
+Part 8: SDF Workshop
+  File: part-08.txt | 29753 bytes | SHA-256 5d32cab5c85be40844710de7e727c0871c318b035db6378a4f6f483c58300c98
+  Source files: 4 | source payload 27689 bytes
+    artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/studioBackup.ts
+    artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/types.ts
+    artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/volume.ts
+    artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/workshop.worker.ts
+
+Part 9: Packing + shared packing solver
+  File: part-09.txt | 109108 bytes | SHA-256 bdbc4ce5b62b85f891081629784052726fdf553377100f38668348c18d0e6e50
+  Source files: 17 | source payload 101666 bytes
+    artifacts/awl-suite/src/pages/surface-editor/packing/assembly.ts
+    artifacts/awl-suite/src/pages/surface-editor/packing/collision.ts
+    artifacts/awl-suite/src/pages/surface-editor/packing/geometry.ts
+    artifacts/awl-suite/src/pages/surface-editor/packing/limits.ts
+    artifacts/awl-suite/src/pages/surface-editor/packing/mixedAssembly.ts
+    artifacts/awl-suite/src/pages/surface-editor/packing/multiGeometry.test.ts
+    artifacts/awl-suite/src/pages/surface-editor/packing/multiGeometry.ts
+    artifacts/awl-suite/src/pages/surface-editor/packing/multiNearbyPlacement.ts
+    artifacts/awl-suite/src/pages/surface-editor/packing/multiSaved.ts
+    artifacts/awl-suite/src/pages/surface-editor/packing/multiSearch.ts
+    artifacts/awl-suite/src/pages/surface-editor/packing/nearbyPlacement.ts
+    artifacts/awl-suite/src/pages/surface-editor/packing/saved.ts
+    artifacts/awl-suite/src/pages/surface-editor/packing/search.ts
+    artifacts/awl-suite/src/pages/surface-editor/packing/transparentSort.ts
+    artifacts/awl-suite/src/pages/surface-editor/packing/useMultiPacking.ts
+    artifacts/awl-suite/src/pages/surface-editor/packing/usePacking.ts
+    lib/awl-shared/src/packing-solver.ts
+
+Part 10: Vendored Surface Editor sources and licenses
+  File: part-10.txt | 214549 bytes | SHA-256 42453096a477264cf9b0bca0d18fcf038ce5a74a8ea75f1677dae847ea615eea
+  Source files: 12 | source payload 208748 bytes
+    artifacts/awl-suite/src/pages/surface-editor/vendor/cube-fsp/MIT-COMPGEO-LICENSE.txt
+    artifacts/awl-suite/src/pages/surface-editor/vendor/cube-fsp/MPSS-LICENSE.txt
+    artifacts/awl-suite/src/pages/surface-editor/vendor/cube-fsp/NOTICE.md
+    artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/LICENSE
+    artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/NOTICE.md
+    artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/depth.js
+    artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/geo.d.ts
+    artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/geo.js
+    artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/geo_operators.js
+    artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/johnson_solids.js
+    artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/math/index.js
+    artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/math/mat3.js
+
+Part 11: Vendored Surface Editor sources and licenses
+  File: part-11.txt | 93303 bytes | SHA-256 578c96b6560dfb67857e209295a35c6dcc09945c68a44c62d1b730e5c8da4a29
+  Source files: 12 | source payload 87422 bytes
+    artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/math/quat.js
+    artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/math/vec2.js
+    artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/math/vec3.js
+    artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/original.pegjs
+    artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/palettes.js
+    artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/parser.d.ts
+    artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/parser.js
+    artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/polyhedron.js
+    artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/topo_operators.js
+    artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/toposort.js
+    artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/triangulate.d.ts
+    artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/triangulate.js
+
+Part 12: Shared app imports
+  File: part-12.txt | 30684 bytes | SHA-256 17d76f95542d6617a3166d9b49dac0d6d50dabfeaa393ee25a76209ccee6a9e5
+  Source files: 6 | source payload 28231 bytes
+    artifacts/awl-suite/src/components/ui/dialog.tsx
+    artifacts/awl-suite/src/lib/analytics.ts
+    artifacts/awl-suite/src/lib/insiderAccess.ts
+    artifacts/awl-suite/src/lib/saveWithWatermark.ts
+    artifacts/awl-suite/src/lib/utils.ts
+    artifacts/awl-suite/src/space-filling-solids.ts

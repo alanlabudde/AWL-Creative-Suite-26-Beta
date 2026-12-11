@@ -1,0 +1,28 @@
+kind = "web"
+previewPath = "/sammy-speech/"
+title = "SAMMY — Automatic Mouth 4 The People"
+description = "A standalone, client-side speech and singing synthesizer with editable phoneme input and GarageBand-ready WAV export. SAMMY runs independently of the AWL Creative Suite and is designed for its own GitHub distribution."
+version = "1.0.0"
+id = "artifacts/sammy-speech"
+router = "path"
+
+[[services]]
+name = "web"
+paths = [ "/sammy-speech/" ]
+localPort = 19228
+
+[services.development]
+run = "pnpm --filter @workspace/sammy-speech run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/sammy-speech", "run", "build" ]
+serve = "static"
+publicDir = "artifacts/sammy-speech/dist/public"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "19228"
+BASE_PATH = "/sammy-speech/"

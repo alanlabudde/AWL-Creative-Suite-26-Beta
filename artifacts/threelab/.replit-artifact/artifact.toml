@@ -1,0 +1,28 @@
+kind = "web"
+previewPath = "/threelab/"
+title = "Threelab"
+description = "A separate copy of the Threelab generative-art workspace, with its built-in pattern library, node editor, local evolution tools, exports, and a clear return link to AWL Creative Suite."
+version = "1.0.0"
+id = "artifacts/threelab"
+router = "path"
+
+[[services]]
+name = "web"
+paths = [ "/threelab/" ]
+localPort = 22461
+
+[services.development]
+run = "pnpm --filter @workspace/threelab run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/threelab", "run", "build" ]
+serve = "static"
+publicDir = "artifacts/threelab/dist/public"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "22461"
+BASE_PATH = "/threelab/"

@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>Graham Bell — Complete Second Half</title>
+  <style>
+    :root { color-scheme: light dark; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; background: #101c22; color: #eef4ed; }
+    main { width: min(1100px, 100%); margin: 0 auto; padding: max(18px, env(safe-area-inset-top)) 16px max(18px, env(safe-area-inset-bottom)); }
+    h1 { margin: 0 0 8px; font-size: clamp(21px, 5vw, 30px); }
+    p { color: #c7d5d1; line-height: 1.45; }
+    .actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 16px 0; }
+    button, a { min-height: 46px; padding: 0 16px; border: 1px solid #799c91; border-radius: 10px; color: #f5f8ed; background: #243c43; font: 700 14px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
+    button:disabled { opacity: .55; }
+    .primary { color: #12252a; border-color: #f0d17a; background: #f0d17a; }
+    #status { min-height: 24px; margin: 8px 0 12px; color: #f0d17a; font-weight: 600; }
+    textarea { display: block; width: 100%; height: min(68vh, 760px); min-height: 360px; padding: 14px; border: 1px solid #526c70; border-radius: 10px; color: #e9f0e9; background: #0a1217; font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre; overflow: auto; -webkit-overflow-scrolling: touch; }
+    .hint { font-size: 13px; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Graham Bell — Complete Second Half</h1>
+    <p>One file with the source Gemini said it did not receive. This is the continuation only; it does not repeat the first half.</p>
+    <div class="actions">
+      <button id="copy" class="primary" type="button" disabled>Copy entire second half</button>
+      <button id="share" type="button" disabled>Share / Save to Files</button>
+      <a href="./graham_bell_second_half.txt" download="graham_bell_second_half.txt">Download one .txt file</a>
+    </div>
+    <p id="status" role="status" aria-live="polite">Loading the complete continuation…</p>
+    <p class="hint">On iPad, tap “Share / Save to Files” and choose “Save to Files,” then attach this single .txt file in Gemini.</p>
+    <textarea id="bundle" aria-label="Complete second-half source continuation" readonly spellcheck="false"></textarea>
+  </main>
+  <script>
+    (() => {
+      const textArea = document.getElementById("bundle");
+      const status = document.getElementById("status");
+      const copyButton = document.getElementById("copy");
+      const shareButton = document.getElementById("share");
+      let bundleText = "";
+      async function loadBundle() {
+        try {
+          const response = await fetch("./graham_bell_second_half.txt", { cache: "no-store" });
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          bundleText = await response.text();
+          textArea.value = bundleText;
+          copyButton.disabled = false;
+          shareButton.disabled = false;
+          status.textContent = `Ready — ${new Blob([bundleText]).size.toLocaleString()} bytes loaded as one file.`;
+        } catch (error) {
+          status.textContent = `Could not load the text file (${error instanceof Error ? error.message : "error"}). Use Download one .txt file.`;
+        }
+      }
+      copyButton.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(bundleText);
+          status.textContent = "Copied the complete second-half file.";
+        } catch {
+          textArea.focus(); textArea.select();
+          status.textContent = document.execCommand("copy") ? "Copied the complete second-half file." : "Copy was blocked; the full text is selected for browser-menu copy.";
+        }
+      });
+      shareButton.addEventListener("click", async () => {
+        const file = new File([bundleText], "graham_bell_second_half.txt", { type: "text/plain;charset=utf-8" });
+        try {
+          if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
+            await navigator.share({ title: "Graham Bell — Complete Second Half", files: [file] });
+            status.textContent = "Share sheet opened. Choose Save to Files.";
+          } else {
+            const url = URL.createObjectURL(file); const link = document.createElement("a");
+            link.href = url; link.download = file.name; link.click();
+            window.setTimeout(() => URL.revokeObjectURL(url), 30000);
+            status.textContent = "Download started. Find the one text file in Files or browser downloads.";
+          }
+        } catch (error) {
+          status.textContent = error instanceof DOMException && error.name === "AbortError" ? "Sharing canceled; the file is still available below." : "Sharing unavailable. Use Download one .txt file.";
+        }
+      });
+      void loadBundle();
+    })();
+  </script>
+</body>
+</html>

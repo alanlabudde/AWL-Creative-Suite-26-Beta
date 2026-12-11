@@ -1,0 +1,138 @@
+GRAHAM BELL — SECOND-HALF HANDOFF INDEX
+Snapshot date: 2026-11-30
+Use the parts in order only if Gemini needs the whole continuation. For a focused task, upload the relevant part(s) instead of pasting every part at once.
+Every text file has a per-file SHA-256 and explicit begin/end markers. Each part has an outer END OF PART marker.
+The original master bundle remains unchanged. The only data file intentionally omitted is the binary terrain DEM already noted in that master.
+
+=== PART DOWNLOADS (FILE HASHES) ===
+Part 1: Flying World page + both Giraffe Mode files
+  File: 01-flying-world-page-and-giraffe.txt | 61669 bytes | SHA-256 8ce003d02170ece9fa6c652bf7bb45557e9fffd88e02d0db593b0cd57444adba
+  Source files: 3 (3 text, 0 binary omitted)
+Part 2: Surface Editor root-level files, including index.tsx and SurfaceRenderer.ts
+  File: 02-surface-editor-core.txt | 704942 bytes | SHA-256 ad8625e4bc2f84ae9eeafc478b2b5ffe4ffbb02e5820ffd6e1bc26ef2ab689b4
+  Source files: 34 (34 text, 0 binary omitted)
+Part 3: Complete Surface Editor sdf-workshop/ directory
+  File: 03-sdf-workshop.txt | 239621 bytes | SHA-256 117ed5ffd296cc5812327d30a796b9375ae9b382b71b927ba0749d9d6b944c3b
+  Source files: 33 (33 text, 0 binary omitted)
+Part 4: Complete Surface Editor packing/ directory plus its shared packing solver
+  File: 04-packing-and-solver.txt | 109239 bytes | SHA-256 c48478c246881e4da5be9ee5a4803429c9c49701c06f85cd79324d47370df8db
+  Source files: 17 (17 text, 0 binary omitted)
+Part 5: Complete Surface Editor vendor/ directory, including notices and license files
+  File: 05-vendored-surface-editor.txt | 307600 bytes | SHA-256 775f211b9c5a7d9f4026cfe0cbdf554b8de9bd9e0bc452daafc4195f93276050
+  Source files: 24 (24 text, 0 binary omitted)
+Part 6: Local app files imported by the supplied source trees
+  File: 06-shared-app-imports.txt | 30806 bytes | SHA-256 0d00f9a2333e0777ce19d40a02581339bc304d5c7037aec219d107e1ade262a4
+  Source files: 6 (6 text, 0 binary omitted)
+
+=== COMPLETE SURFACE EDITOR FILE LIST ===
+artifacts/awl-suite/src/pages/surface-editor/CubeFspWorkspace.tsx
+artifacts/awl-suite/src/pages/surface-editor/MeshAppearanceControls.tsx
+artifacts/awl-suite/src/pages/surface-editor/MixedSizeControls.tsx
+artifacts/awl-suite/src/pages/surface-editor/MultiPackingControls.tsx
+artifacts/awl-suite/src/pages/surface-editor/PackingControls.tsx
+artifacts/awl-suite/src/pages/surface-editor/PolyhedronControls.tsx
+artifacts/awl-suite/src/pages/surface-editor/PolyhedronNetView.tsx
+artifacts/awl-suite/src/pages/surface-editor/PolyhedronObjectPicker.tsx
+artifacts/awl-suite/src/pages/surface-editor/ScatterAttractControls.tsx
+artifacts/awl-suite/src/pages/surface-editor/SurfaceEditorControls.tsx
+artifacts/awl-suite/src/pages/surface-editor/SurfaceRenderer.ts
+artifacts/awl-suite/src/pages/surface-editor/TheaterRoomControls.tsx
+artifacts/awl-suite/src/pages/surface-editor/cubeFsp.ts
+artifacts/awl-suite/src/pages/surface-editor/cubeFspAppearance.ts
+artifacts/awl-suite/src/pages/surface-editor/cubeFspExact.ts
+artifacts/awl-suite/src/pages/surface-editor/cubeFspExact.worker.ts
+artifacts/awl-suite/src/pages/surface-editor/cubeFspManual.ts
+artifacts/awl-suite/src/pages/surface-editor/cubeFspPerfect21.ts
+artifacts/awl-suite/src/pages/surface-editor/cubeFspRelax.ts
+artifacts/awl-suite/src/pages/surface-editor/cubeFspRelax.worker.ts
+artifacts/awl-suite/src/pages/surface-editor/depthRange.ts
+artifacts/awl-suite/src/pages/surface-editor/index.tsx
+artifacts/awl-suite/src/pages/surface-editor/objectSelection.ts
+artifacts/awl-suite/src/pages/surface-editor/packing/assembly.ts
+artifacts/awl-suite/src/pages/surface-editor/packing/collision.ts
+artifacts/awl-suite/src/pages/surface-editor/packing/geometry.ts
+artifacts/awl-suite/src/pages/surface-editor/packing/limits.ts
+artifacts/awl-suite/src/pages/surface-editor/packing/mixedAssembly.ts
+artifacts/awl-suite/src/pages/surface-editor/packing/multiGeometry.test.ts
+artifacts/awl-suite/src/pages/surface-editor/packing/multiGeometry.ts
+artifacts/awl-suite/src/pages/surface-editor/packing/multiNearbyPlacement.ts
+artifacts/awl-suite/src/pages/surface-editor/packing/multiSaved.ts
+artifacts/awl-suite/src/pages/surface-editor/packing/multiSearch.ts
+artifacts/awl-suite/src/pages/surface-editor/packing/nearbyPlacement.ts
+artifacts/awl-suite/src/pages/surface-editor/packing/saved.ts
+artifacts/awl-suite/src/pages/surface-editor/packing/search.ts
+artifacts/awl-suite/src/pages/surface-editor/packing/transparentSort.ts
+artifacts/awl-suite/src/pages/surface-editor/packing/useMultiPacking.ts
+artifacts/awl-suite/src/pages/surface-editor/packing/usePacking.ts
+artifacts/awl-suite/src/pages/surface-editor/polyhedron-palette.ts
+artifacts/awl-suite/src/pages/surface-editor/polyhedronAdapter.ts
+artifacts/awl-suite/src/pages/surface-editor/polyhedronLibrary.ts
+artifacts/awl-suite/src/pages/surface-editor/polyhedronNet.ts
+artifacts/awl-suite/src/pages/surface-editor/polyhedronPhysics.ts
+artifacts/awl-suite/src/pages/surface-editor/scenePhysics.ts
+artifacts/awl-suite/src/pages/surface-editor/sceneVolume.ts
+artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/BiomorphicPedalboard.tsx
+artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/ClassicScrollbar.tsx
+artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/ObjectLibrary.tsx
+artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/README.md
+artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/SaveObjectButton.tsx
+artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/SdfPreview.tsx
+artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/SdfWorkshop.tsx
+artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/StageObjectControls.tsx
+artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/biomorphic-pedalboard.css
+artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/biomorphicVolume.ts
+artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/biomorphicWarp.ts
+artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/blender.ts
+artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/cages.ts
+artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/client.ts
+artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/conwayCruncher.ts
+artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/engine.test.ts
+artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/extract.ts
+artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/libraryStage.ts
+artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/nodeAssignments.ts
+artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/object-library.css
+artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/objectRecipe.ts
+artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/objectSetStore.test.ts
+artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/objectSetStore.ts
+artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/orderFinder.test.ts
+artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/orderFinder.ts
+artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/orderMeshSafety.ts
+artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/sdf-workshop.css
+artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/smartGlb.ts
+artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/stageAdapter.ts
+artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/studioBackup.ts
+artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/types.ts
+artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/volume.ts
+artifacts/awl-suite/src/pages/surface-editor/sdf-workshop/workshop.worker.ts
+artifacts/awl-suite/src/pages/surface-editor/space-filling.ts
+artifacts/awl-suite/src/pages/surface-editor/studio-history.ts
+artifacts/awl-suite/src/pages/surface-editor/surfaceMath.ts
+artifacts/awl-suite/src/pages/surface-editor/tileCompositor.ts
+artifacts/awl-suite/src/pages/surface-editor/vendor/cube-fsp/MIT-COMPGEO-LICENSE.txt
+artifacts/awl-suite/src/pages/surface-editor/vendor/cube-fsp/MPSS-LICENSE.txt
+artifacts/awl-suite/src/pages/surface-editor/vendor/cube-fsp/NOTICE.md
+artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/LICENSE
+artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/NOTICE.md
+artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/depth.js
+artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/geo.d.ts
+artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/geo.js
+artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/geo_operators.js
+artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/johnson_solids.js
+artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/math/index.js
+artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/math/mat3.js
+artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/math/quat.js
+artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/math/vec2.js
+artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/math/vec3.js
+artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/original.pegjs
+artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/palettes.js
+artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/parser.d.ts
+artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/parser.js
+artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/polyhedron.js
+artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/topo_operators.js
+artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/toposort.js
+artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/triangulate.d.ts
+artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/triangulate.js
+
+=== RECEIPT CHECK ===
+Ask Gemini to confirm the part number, last source-file path, and END OF PART marker before analyzing. If any is absent, that part was cut off.
+The Surface Editor directory contains all listed files across Parts 2–5. Part 1 provides the complete Flying World index.tsx and both Giraffe Mode files.

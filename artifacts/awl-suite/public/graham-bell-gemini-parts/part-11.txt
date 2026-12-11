@@ -1,0 +1,2866 @@
+GRAHAM BELL — GEMINI SOURCE PART
+Part 11 of 12 — Vendored Surface Editor sources and licenses
+Snapshot date: 2026-11-30
+This part contains complete source files only; source files are not cut in the middle.
+Upload/attach this plain-text file to Gemini; it is not a ZIP archive.
+Files: 12
+
+=== FILE MANIFEST ===
+TEXT | 4499 bytes | SHA-256 07dcf2e0eecc64fdb2914e6a8b07d9f4ac8e0ec1bf1a367f414dc37ccdea5cff | artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/math/quat.js
+TEXT | 2302 bytes | SHA-256 bdf9d3bb5faf01d8df905a62840b549b5af6749be6388482f110263ca3f940b2 | artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/math/vec2.js
+TEXT | 6515 bytes | SHA-256 0ee257555fc5544946c4308bdaecc6a552d029a6f01a4eb1d0661113edcda482 | artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/math/vec3.js
+TEXT | 1131 bytes | SHA-256 4c2e38832dc8032cad3726d6c7f13785f3a59a784cc7e6fe6da49072b7c63404 | artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/original.pegjs
+TEXT | 8630 bytes | SHA-256 5e96352b8be3ff4988bf0a5f7003a8386a5dc375df6355d96e19fa0aae9f41f4 | artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/palettes.js
+TEXT | 490 bytes | SHA-256 53e24e49f81457144628c932fa2169b4a71bc35ec741d467fe1be2d9a7952120 | artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/parser.d.ts
+TEXT | 4795 bytes | SHA-256 6b41be20f3c44a3d53f27c83cc9f073613fb80c809919a46ac2c7b249d572c59 | artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/parser.js
+TEXT | 15752 bytes | SHA-256 c1cc5276e6965ca045eb96ca9264a6d43d93a54f9ee4b98088508b2d538a1b70 | artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/polyhedron.js
+TEXT | 35685 bytes | SHA-256 d28b64f5d5174068fd89a0287d2356242e61169b61b065fe2356f9feeef782e7 | artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/topo_operators.js
+TEXT | 2287 bytes | SHA-256 58ddf864217a519f29c10ba993ae937ab9cd81780137de2bbd987c36064b4f9c | artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/toposort.js
+TEXT | 147 bytes | SHA-256 316bb5f3d69381b5d41966c42faa5ed73a198f987f4b58a94f1dd94d498320da | artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/triangulate.d.ts
+TEXT | 5189 bytes | SHA-256 ebc559e317ea5dc9e77b7ca4555f81288ced3c025f71599d92e6202b40091a59 | artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/triangulate.js
+
+=== FULL FILE CONTENTS ===
+
+=== FILE: artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/math/quat.js | 4499 bytes | SHA-256 07dcf2e0eecc64fdb2914e6a8b07d9f4ac8e0ec1bf1a367f414dc37ccdea5cff ===
+// Polyhédronisme - Quaternion Math [x, y, z, w]
+// ===================================================================================================
+
+export const create = () => [0, 0, 0, 1];
+
+export const identity = (out = create()) => {
+  out[0] = 0;
+  out[1] = 0;
+  out[2] = 0;
+  out[3] = 1;
+  return out;
+};
+
+export const copy = (out, a) => {
+  out[0] = a[0];
+  out[1] = a[1];
+  out[2] = a[2];
+  out[3] = a[3];
+  return out;
+};
+
+export const clone = (a) => [a[0], a[1], a[2], a[3]];
+
+export const set = (out, x, y, z, w) => {
+  out[0] = x;
+  out[1] = y;
+  out[2] = z;
+  out[3] = w;
+  return out;
+};
+
+export const setAxisAngle = (axis, rad, out = create()) => {
+  let [x, y, z] = axis;
+  const len = Math.hypot(x, y, z);
+  if (len < 1e-12) {
+    return identity(out);
+  }
+  const half = rad * 0.5;
+  const s = Math.sin(half) / len;
+  out[0] = x * s;
+  out[1] = y * s;
+  out[2] = z * s;
+  out[3] = Math.cos(half);
+  return out;
+};
+
+// Quaternion multiplication: out = a * b
+export const multiply = (a, b, out = create()) => {
+  const ax = a[0]; const ay = a[1]; const az = a[2]; const aw = a[3];
+  const bx = b[0]; const by = b[1]; const bz = b[2]; const bw = b[3];
+
+  out[0] = (aw * bx) + (ax * bw) + (ay * bz) - (az * by);
+  out[1] = (aw * by) - (ax * bz) + (ay * bw) + (az * bx);
+  out[2] = (aw * bz) + (ax * by) - (ay * bx) + (az * bw);
+  out[3] = (aw * bw) - (ax * bx) - (ay * by) - (az * bz);
+  return out;
+};
+
+export const normalize = (a, out = create()) => {
+  const len = Math.hypot(a[0], a[1], a[2], a[3]);
+  if (len > 1e-12) {
+    const inv = 1 / len;
+    out[0] = a[0] * inv;
+    out[1] = a[1] * inv;
+    out[2] = a[2] * inv;
+    out[3] = a[3] * inv;
+  } else {
+    identity(out);
+  }
+  return out;
+};
+
+// Computes the rotation quaternion that takes unit vector u to unit vector v
+export const fromUnitVectors = (u, v, out = create()) => {
+  const ux = u[0]; const uy = u[1]; const uz = u[2];
+  const vx = v[0]; const vy = v[1]; const vz = v[2];
+
+  const dot = (ux * vx) + (uy * vy) + (uz * vz);
+  const r = dot + 1;
+
+  if (r < 1e-7) {
+    // Vectors are collinear and opposite: 180 degree rotation around an orthogonal axis
+    let orthX, orthY, orthZ;
+    if (Math.abs(ux) > Math.abs(uz)) {
+      orthX = -uy; orthY = ux; orthZ = 0;
+    } else {
+      orthX = 0; orthY = -uz; orthZ = uy;
+    }
+    return setAxisAngle([orthX, orthY, orthZ], Math.PI, out);
+  }
+
+  // Cross product
+  const cx = (uy * vz) - (uz * vy);
+  const cy = (uz * vx) - (ux * vz);
+  const cz = (ux * vy) - (uy * vx);
+
+  out[0] = cx;
+  out[1] = cy;
+  out[2] = cz;
+  out[3] = r;
+  return normalize(out, out);
+};
+
+// Fast vector rotation by unit quaternion: v' = v + 2*r*(u x v) + 2*(u x (u x v))
+export const rotateVec3 = (q, v, out = [0, 0, 0]) => {
+  const qx = q[0]; const qy = q[1]; const qz = q[2]; const qw = q[3];
+  const vx = v[0]; const vy = v[1]; const vz = v[2];
+
+  // t = 2 * cross(q.xyz, v)
+  const tx = 2 * ((qy * vz) - (qz * vy));
+  const ty = 2 * ((qz * vx) - (qx * vz));
+  const tz = 2 * ((qx * vy) - (qy * vx));
+
+  // cross(q.xyz, t)
+  const cx = (qy * tz) - (qz * ty);
+  const cy = (qz * tx) - (qx * tz);
+  const cz = (qx * ty) - (qy * tx);
+
+  out[0] = vx + (qw * tx) + cx;
+  out[1] = vy + (qw * ty) + cy;
+  out[2] = vz + (qw * tz) + cz;
+  return out;
+};
+
+// Spherical linear interpolation between quaternions a and b
+export const slerp = (a, b, t, out = create()) => {
+  let bx = b[0]; let by = b[1]; let bz = b[2]; let bw = b[3];
+  let cosHalfTheta = (a[0] * bx) + (a[1] * by) + (a[2] * bz) + (a[3] * bw);
+
+  if (cosHalfTheta < 0) {
+    cosHalfTheta = -cosHalfTheta;
+    bx = -bx; by = -by; bz = -bz; bw = -bw;
+  }
+
+  if (cosHalfTheta >= 1.0) {
+    out[0] = a[0]; out[1] = a[1]; out[2] = a[2]; out[3] = a[3];
+    return out;
+  }
+
+  const sqrSinHalfTheta = 1.0 - (cosHalfTheta * cosHalfTheta);
+  if (sqrSinHalfTheta <= 1e-12) {
+    // Linear interpolation when very close
+    out[0] = a[0] + (t * (bx - a[0]));
+    out[1] = a[1] + (t * (by - a[1]));
+    out[2] = a[2] + (t * (bz - a[2]));
+    out[3] = a[3] + (t * (bw - a[3]));
+    return normalize(out, out);
+  }
+
+  const sinHalfTheta = Math.sqrt(sqrSinHalfTheta);
+  const halfTheta = Math.atan2(sinHalfTheta, cosHalfTheta);
+  const ratioA = Math.sin((1 - t) * halfTheta) / sinHalfTheta;
+  const ratioB = Math.sin(t * halfTheta) / sinHalfTheta;
+
+  out[0] = (a[0] * ratioA) + (bx * ratioB);
+  out[1] = (a[1] * ratioA) + (by * ratioB);
+  out[2] = (a[2] * ratioA) + (bz * ratioB);
+  out[3] = (a[3] * ratioA) + (bw * ratioB);
+  return out;
+};
+
+=== END FILE: artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/math/quat.js ===
+
+=== FILE: artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/math/vec2.js | 2302 bytes | SHA-256 bdf9d3bb5faf01d8df905a62840b549b5af6749be6388482f110263ca3f940b2 ===
+// Polyhédronisme - 2D Vector Math
+// ===================================================================================================
+
+export const create = (x = 0, y = 0) => [x, y];
+
+export const set = (out, x, y) => {
+  out[0] = x;
+  out[1] = y;
+  return out;
+};
+
+export const copy = (out, a) => {
+  out[0] = a[0];
+  out[1] = a[1];
+  return out;
+};
+
+export const clone = (a) => [a[0], a[1]];
+
+export const add = (a, b, out = [0, 0]) => {
+  out[0] = a[0] + b[0];
+  out[1] = a[1] + b[1];
+  return out;
+};
+
+export const sub = (a, b, out = [0, 0]) => {
+  out[0] = a[0] - b[0];
+  out[1] = a[1] - b[1];
+  return out;
+};
+
+export const scale = (a, s, out = [0, 0]) => {
+  out[0] = a[0] * s;
+  out[1] = a[1] * s;
+  return out;
+};
+
+export const multiply = (a, b, out = [0, 0]) => {
+  out[0] = a[0] * b[0];
+  out[1] = a[1] * b[1];
+  return out;
+};
+
+export const dot = (a, b) => (a[0] * b[0]) + (a[1] * b[1]);
+
+// 2D scalar cross product (determinant)
+export const cross = (a, b) => (a[0] * b[1]) - (a[1] * b[0]);
+
+export const magSq = (a) => (a[0] * a[0]) + (a[1] * a[1]);
+
+export const mag = (a) => Math.hypot(a[0], a[1]);
+
+export const normalize = (a, out = [0, 0]) => {
+  const m = Math.hypot(a[0], a[1]);
+  if (m > 1e-12) {
+    const inv = 1 / m;
+    out[0] = a[0] * inv;
+    out[1] = a[1] * inv;
+  } else {
+    out[0] = 0;
+    out[1] = 0;
+  }
+  return out;
+};
+
+export const midpoint = (a, b, out = [0, 0]) => {
+  out[0] = (a[0] + b[0]) * 0.5;
+  out[1] = (a[1] + b[1]) * 0.5;
+  return out;
+};
+
+export const lerp = (a, b, t, out = [0, 0]) => {
+  out[0] = ((1 - t) * a[0]) + (t * b[0]);
+  out[1] = ((1 - t) * a[1]) + (t * b[1]);
+  return out;
+};
+
+export const calcCentroid = (vertices, out = [0, 0]) => {
+  if (vertices.length === 0) {
+    out[0] = 0;
+    out[1] = 0;
+    return out;
+  }
+  let x = 0;
+  let y = 0;
+  for (let i = 0; i < vertices.length; i++) {
+    x += vertices[i][0];
+    y += vertices[i][1];
+  }
+  const inv = 1 / vertices.length;
+  out[0] = x * inv;
+  out[1] = y * inv;
+  return out;
+};
+
+export const planarArea = (vertices) => {
+  if (vertices.length < 3) return 0;
+  let vsum = 0;
+  let [v1, v2] = vertices.slice(-2);
+  for (let i = 0; i < vertices.length; i++) {
+    const v3 = vertices[i];
+    vsum += cross(v1, v2);
+    v1 = v2;
+    v2 = v3;
+  }
+  return Math.abs(vsum * 0.5);
+};
+
+=== END FILE: artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/math/vec2.js ===
+
+=== FILE: artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/math/vec3.js | 6515 bytes | SHA-256 0ee257555fc5544946c4308bdaecc6a552d029a6f01a4eb1d0661113edcda482 ===
+// Polyhédronisme - 3D Vector Math
+// ===================================================================================================
+
+export const create = (x = 0, y = 0, z = 0) => [x, y, z];
+
+export const set = (out, x, y, z) => {
+  out[0] = x;
+  out[1] = y;
+  out[2] = z;
+  return out;
+};
+
+export const copy = (out, a) => {
+  out[0] = a[0];
+  out[1] = a[1];
+  out[2] = a[2];
+  return out;
+};
+
+export const clone = (a) => [a[0], a[1], a[2]];
+
+export const add = (a, b, out = [0, 0, 0]) => {
+  out[0] = a[0] + b[0];
+  out[1] = a[1] + b[1];
+  out[2] = a[2] + b[2];
+  return out;
+};
+
+export const sub = (a, b, out = [0, 0, 0]) => {
+  out[0] = a[0] - b[0];
+  out[1] = a[1] - b[1];
+  out[2] = a[2] - b[2];
+  return out;
+};
+
+export const scale = (a, s, out = [0, 0, 0]) => {
+  out[0] = a[0] * s;
+  out[1] = a[1] * s;
+  out[2] = a[2] * s;
+  return out;
+};
+
+// Element-wise multiply
+export const multiply = (a, b, out = [0, 0, 0]) => {
+  out[0] = a[0] * b[0];
+  out[1] = a[1] * b[1];
+  out[2] = a[2] * b[2];
+  return out;
+};
+
+export const dot = (a, b) => (a[0] * b[0]) + (a[1] * b[1]) + (a[2] * b[2]);
+
+export const cross = (a, b, out = [0, 0, 0]) => {
+  const ax = a[0];
+  const ay = a[1];
+  const az = a[2];
+  const bx = b[0];
+  const by = b[1];
+  const bz = b[2];
+  out[0] = (ay * bz) - (az * by);
+  out[1] = (az * bx) - (ax * bz);
+  out[2] = (ax * by) - (ay * bx);
+  return out;
+};
+
+export const magSq = (a) => (a[0] * a[0]) + (a[1] * a[1]) + (a[2] * a[2]);
+
+export const mag = (a) => Math.hypot(a[0], a[1], a[2]);
+
+export const normalize = (a, out = [0, 0, 0]) => {
+  const m = Math.hypot(a[0], a[1], a[2]);
+  if (m > 1e-12) {
+    const inv = 1 / m;
+    out[0] = a[0] * inv;
+    out[1] = a[1] * inv;
+    out[2] = a[2] * inv;
+  } else {
+    out[0] = 0;
+    out[1] = 0;
+    out[2] = 0;
+  }
+  return out;
+};
+
+export const midpoint = (a, b, out = [0, 0, 0]) => {
+  out[0] = (a[0] + b[0]) * 0.5;
+  out[1] = (a[1] + b[1]) * 0.5;
+  out[2] = (a[2] + b[2]) * 0.5;
+  return out;
+};
+
+export const lerp = (a, b, t, out = [0, 0, 0]) => {
+  out[0] = ((1 - t) * a[0]) + (t * b[0]);
+  out[1] = ((1 - t) * a[1]) + (t * b[1]);
+  out[2] = ((1 - t) * a[2]) + (t * b[2]);
+  return out;
+};
+
+export const oneThird = (a, b, out = [0, 0, 0]) => lerp(a, b, 1 / 3, out);
+
+// Spherical reciprocal: reflect in unit sphere
+export const reciprocal = (a, out = [0, 0, 0]) => {
+  const m2 = magSq(a);
+  const s = m2 > 1e-12 ? 1 / m2 : 0;
+  return scale(a, s, out);
+};
+
+// Point on line segment (v1...v2) closest to the origin
+export const tangentPoint = (v1, v2, out = [0, 0, 0]) => {
+  const dx = v2[0] - v1[0];
+  const dy = v2[1] - v1[1];
+  const dz = v2[2] - v1[2];
+  const m2 = (dx * dx) + (dy * dy) + (dz * dz);
+  if (m2 < 1e-14) {
+    out[0] = v1[0];
+    out[1] = v1[1];
+    out[2] = v1[2];
+    return out;
+  }
+  const dDotV1 = (dx * v1[0]) + (dy * v1[1]) + (dz * v1[2]);
+  const factor = dDotV1 / m2;
+  out[0] = v1[0] - (factor * dx);
+  out[1] = v1[1] - (factor * dy);
+  out[2] = v1[2] - (factor * dz);
+  return out;
+};
+
+// Distance of line v1...v2 to origin
+export const edgeDist = (v1, v2) => {
+  const tp = tangentPoint(v1, v2);
+  return mag(tp);
+};
+
+// Minimum squared distance from point v3 to finite line segment between v1 and v2
+export const linePointDistSq = (v1, v2, v3) => {
+  const d21x = v2[0] - v1[0];
+  const d21y = v2[1] - v1[1];
+  const d21z = v2[2] - v1[2];
+
+  const d13x = v1[0] - v3[0];
+  const d13y = v1[1] - v3[1];
+  const d13z = v1[2] - v3[2];
+
+  const m2 = (d21x * d21x) + (d21y * d21y) + (d21z * d21z);
+  if (m2 < 1e-14) {
+    return (d13x * d13x) + (d13y * d13y) + (d13z * d13z);
+  }
+
+  const t = -((d13x * d21x) + (d13y * d21y) + (d13z * d21z)) / m2;
+  if (t <= 0) {
+    return (d13x * d13x) + (d13y * d13y) + (d13z * d13z);
+  } else if (t >= 1) {
+    const d23x = v2[0] - v3[0];
+    const d23y = v2[1] - v3[1];
+    const d23z = v2[2] - v3[2];
+    return (d23x * d23x) + (d23y * d23y) + (d23z * d23z);
+  } else {
+    // cross(d21, d13)
+    const cx = (d21y * d13z) - (d21z * d13y);
+    const cy = (d21z * d13x) - (d21x * d13z);
+    const cz = (d21x * d13y) - (d21y * d13x);
+    return ((cx * cx) + (cy * cy) + (cz * cz)) / m2;
+  }
+};
+
+// Vector orthogonal to plane of 3 points: (v2 - v1) x (v3 - v2)
+export const orthogonal = (v1, v2, v3, out = [0, 0, 0]) => {
+  const d1x = v2[0] - v1[0];
+  const d1y = v2[1] - v1[1];
+  const d1z = v2[2] - v1[2];
+
+  const d2x = v3[0] - v2[0];
+  const d2y = v3[1] - v2[1];
+  const d2z = v3[2] - v2[2];
+
+  out[0] = (d1y * d2z) - (d1z * d2y);
+  out[1] = (d1z * d2x) - (d1x * d2z);
+  out[2] = (d1x * d2y) - (d1y * d2x);
+  return out;
+};
+
+// Centroid of array of 3D vertices
+export const calcCentroid = (vertices, out = [0, 0, 0]) => {
+  if (vertices.length === 0) {
+    out[0] = 0;
+    out[1] = 0;
+    out[2] = 0;
+    return out;
+  }
+  let x = 0;
+  let y = 0;
+  let z = 0;
+  for (let i = 0; i < vertices.length; i++) {
+    x += vertices[i][0];
+    y += vertices[i][1];
+    z += vertices[i][2];
+  }
+  const inv = 1 / vertices.length;
+  out[0] = x * inv;
+  out[1] = y * inv;
+  out[2] = z * inv;
+  return out;
+};
+
+// Newell's method / sum of edge cross products for average polygon normal
+export const normal = (vertices, out = [0, 0, 0]) => {
+  if (vertices.length < 3) {
+    out[0] = 0;
+    out[1] = 0;
+    out[2] = 1;
+    return out;
+  }
+  let nx = 0;
+  let ny = 0;
+  let nz = 0;
+  let [v1, v2] = vertices.slice(-2);
+  for (let i = 0; i < vertices.length; i++) {
+    const v3 = vertices[i];
+    const d1x = v2[0] - v1[0];
+    const d1y = v2[1] - v1[1];
+    const d1z = v2[2] - v1[2];
+
+    const d2x = v3[0] - v2[0];
+    const d2y = v3[1] - v2[1];
+    const d2z = v3[2] - v2[2];
+
+    nx += (d1y * d2z) - (d1z * d2y);
+    ny += (d1z * d2x) - (d1x * d2z);
+    nz += (d1x * d2y) - (d1y * d2x);
+
+    v1 = v2;
+    v2 = v3;
+  }
+  const m = Math.hypot(nx, ny, nz);
+  if (m > 1e-12) {
+    const inv = 1 / m;
+    out[0] = nx * inv;
+    out[1] = ny * inv;
+    out[2] = nz * inv;
+  } else {
+    out[0] = 0;
+    out[1] = 0;
+    out[2] = 1;
+  }
+  return out;
+};
+
+// Planar area of polygon in 3D
+export const planarArea = (vertices) => {
+  if (vertices.length < 3) return 0;
+  let vx = 0;
+  let vy = 0;
+  let vz = 0;
+  let [v1, v2] = vertices.slice(-2);
+  for (let i = 0; i < vertices.length; i++) {
+    const v3 = vertices[i];
+    vx += (v1[1] * v2[2]) - (v1[2] * v2[1]);
+    vy += (v1[2] * v2[0]) - (v1[0] * v2[2]);
+    vz += (v1[0] * v2[1]) - (v1[1] * v2[0]);
+    v1 = v2;
+    v2 = v3;
+  }
+  const n = normal(vertices);
+  return Math.abs(((n[0] * vx) + (n[1] * vy) + (n[2] * vz)) * 0.5);
+};
+
+=== END FILE: artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/math/vec3.js ===
+
+=== FILE: artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/original.pegjs | 1131 bytes | SHA-256 4c2e38832dc8032cad3726d6c7f13785f3a59a784cc7e6fe6da49072b7c63404 ===
+/* Polyhédronisme
+===================================================================================================
+
+A toy for constructing and manipulating polyhedra and other meshes
+
+Copyright 2026, Anselm Levskaya
+Released under the MIT License
+
+Straightforward Parser Expression Grammar spec for simple
+operator-chain-on-base-polyhedra recipes.
+*/
+
+/* series of opspecs */
+start = opspec+
+
+/* opspec one of:
+ A  - single letter
+ A3 - single letter and float
+ B(5,4.3,3) - function call format w. float args
+*/
+opspec =
+  alpha:opcode args:opargs {return {"op": alpha, "args": args};}
+/ alpha:opcode float:float {return {"op": alpha, "args": [float]};}
+/ alpha:opcode             {return {"op": alpha, "args": []};}
+
+/*
+parentheses surrounding comma-delimited list of floats i.e.
+(1,3.2,4) or (1) or (2,3)
+*/
+opargs = "("
+           num:( float:float ","? {return float} )+
+         ")" {return num;}
+
+/* just a letter */
+opcode = op:[a-zA-Z] {return op;}
+
+/* standard numerical types */
+int   = digits:[0-9-]+   { return parseInt(digits.join(""), 10);  }
+float = digits:[0-9.-]+  { return parseFloat(digits.join(""), 10); }
+
+=== END FILE: artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/original.pegjs ===
+
+=== FILE: artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/palettes.js | 8630 bytes | SHA-256 5e96352b8be3ff4988bf0a5f7003a8386a5dc375df6355d96e19fa0aae9f41f4 ===
+// Polyhédronisme
+// ===================================================================================================
+//
+// Color Palettes, Perceptual Color Math (OKLCH), and Harmonic Random Generators
+//
+// Copyright 2026, Anselm Levskaya
+// Released under the MIT License
+
+import { random, PI, cos, sin } from './geo.js';
+
+// Default landing palette (Classic Red-White-Black/Slate on warm paper)
+export const rwb_palette = [
+  '#ff7777', '#dddddd', '#889999', '#fff0e5',
+  '#aa3333', '#ff0000', '#ffffff', '#aaaaaa'
+];
+
+// Curated preset palettes tailored for 3D cosine-shaded polyhedra on #f0f0e5 paper
+export const PRESET_PALETTES = [
+  {
+    id: 'rwb',
+    name: 'Classic RWB',
+    colors: [...rwb_palette]
+  },
+  {
+    id: 'rwb-refined',
+    name: 'Warm Editorial',
+    colors: ['#e86f68', '#d9d7ce', '#7c9094', '#f7efe4', '#9e3333', '#c99b52', '#525c60', '#b5b2a8']
+  },
+  {
+    id: 'ukiyoe',
+    name: 'Ukiyo-e Woodblock',
+    colors: ['#d15b47', '#e8dfd1', '#3b5d6e', '#e3b464', '#8fa382', '#6e6a64', '#c78c78', '#253842']
+  },
+  {
+    id: 'bauhaus',
+    name: 'Bauhaus',
+    colors: ['#d14938', '#ede6d6', '#2d5a7b', '#e5a93c', '#9e9a90', '#4a4843', '#7a9a95', '#c97b4b']
+  },
+  {
+    id: 'celadon',
+    name: 'Celadon & Clay',
+    colors: ['#8ab09c', '#efe5d5', '#c86d51', '#68787d', '#d9a05b', '#8c3f2b', '#b8c4b8', '#4d585a']
+  },
+  {
+    id: 'delft',
+    name: 'Delft Ceramic',
+    colors: ['#2b5782', '#f5f2e9', '#678fb8', '#c9d9e8', '#8c9ba5', '#19344f', '#d9b478', '#46698c']
+  },
+  {
+    id: 'mineral',
+    name: 'Mineral & Stone',
+    colors: ['#c29b78', '#e6e2d8', '#6e7f80', '#a36652', '#8f9982', '#534f4a', '#d6c5b3', '#7a6354']
+  },
+  {
+    id: 'origami',
+    name: 'Origami Pastel',
+    colors: ['#e8998d', '#eef0e8', '#89b0ae', '#f2d096', '#b6a6ca', '#a3b899', '#d6c2b2', '#7c8483']
+  }
+];
+
+// Normalize any 3-digit or 6-digit hex string to lowercase #rrggbb
+export const normalizeHex = function (hexstr, fallback = '#cccccc') {
+  if (typeof hexstr !== 'string') return fallback;
+  let s = hexstr.trim();
+  if (s.startsWith('#')) s = s.slice(1);
+  if (/^[0-9a-fA-F]{3}$/.test(s)) {
+    return '#' + s.split('').map(c => c + c).join('').toLowerCase();
+  }
+  if (/^[0-9a-fA-F]{6}$/.test(s)) {
+    return '#' + s.toLowerCase();
+  }
+  return fallback;
+};
+
+// Converts #xxxxxx / #xxx format into list of [r,g,b] floats in [0, 1]
+export const hextofloats = function (hexstr) {
+  const norm = normalizeHex(hexstr, '#cccccc').slice(1);
+  return [
+    parseInt(norm.slice(0, 2), 16) / 255,
+    parseInt(norm.slice(2, 4), 16) / 255,
+    parseInt(norm.slice(4, 6), 16) / 255
+  ];
+};
+
+// Clamp float to [0, 1]
+const clamp01 = x => Math.max(0, Math.min(1, x));
+
+// Converts [r,g,b] floats in [0, 1] to #xxxxxx form
+export const floatstohex = function (rgb) {
+  const r_hex = Math.round(clamp01(rgb[0]) * 255).toString(16).padStart(2, '0');
+  const g_hex = Math.round(clamp01(rgb[1]) * 255).toString(16).padStart(2, '0');
+  const b_hex = Math.round(clamp01(rgb[2]) * 255).toString(16).padStart(2, '0');
+  return '#' + r_hex + g_hex + b_hex;
+};
+
+// Converts [h,s,l] float args in [0, 1] to [r,g,b] list
+export const hsl2rgb = function (h, s, l) {
+  let r, g, b;
+  h = ((h % 1) + 1) % 1;
+  s = clamp01(s);
+  l = clamp01(l);
+  if (s === 0) {
+    r = g = b = l;
+  } else {
+    const hue2rgb = function (p, q, t) {
+      if (t < 0) t += 1;
+      if (t > 1) t -= 1;
+      if (t < 1 / 6) return p + (q - p) * 6 * t;
+      if (t < 1 / 2) return q;
+      if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
+      return p;
+    };
+    const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+    const p = 2 * l - q;
+    r = hue2rgb(p, q, h + 1 / 3);
+    g = hue2rgb(p, q, h);
+    b = hue2rgb(p, q, h - 1 / 3);
+  }
+  return [r, g, b];
+};
+
+// Perceptually uniform OKLCH -> sRGB [r, g, b] conversion
+// L in [0, 1], C in [0, ~0.35], hDeg in [0, 360)
+const linearToSrgb = c => (c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055);
+
+const oklchToLinearRgb = function (L, C, hRad) {
+  const a = C * cos(hRad);
+  const b = C * sin(hRad);
+
+  const l_ = L + 0.3963377774 * a + 0.2158037573 * b;
+  const m_ = L - 0.1055613458 * a - 0.0638541728 * b;
+  const s_ = L - 0.0894841775 * a - 1.2914855480 * b;
+
+  const l = l_ * l_ * l_;
+  const m = m_ * m_ * m_;
+  const s = s_ * s_ * s_;
+
+  return [
+    +4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+    -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s
+  ];
+};
+
+export const oklchToHex = function (L, C, hDeg) {
+  const hRad = (((hDeg % 360) + 360) % 360) * (PI / 180);
+  const targetL = clamp01(L);
+  // Binary-search chroma reduction if outside sRGB gamut so hue & lightness stay true
+  let cLow = 0;
+  let cHigh = Math.max(0, C);
+  let rgbLin = oklchToLinearRgb(targetL, cHigh, hRad);
+  const inGamut = rgb =>
+    rgb[0] >= -0.001 && rgb[0] <= 1.001 &&
+    rgb[1] >= -0.001 && rgb[1] <= 1.001 &&
+    rgb[2] >= -0.001 && rgb[2] <= 1.001;
+
+  if (!inGamut(rgbLin)) {
+    for (let i = 0; i < 8; i++) {
+      const cMid = 0.5 * (cLow + cHigh);
+      const test = oklchToLinearRgb(targetL, cMid, hRad);
+      if (inGamut(test)) {
+        cLow = cMid;
+        rgbLin = test;
+      } else {
+        cHigh = cMid;
+      }
+    }
+  }
+
+  return floatstohex([
+    clamp01(linearToSrgb(clamp01(rgbLin[0]))),
+    clamp01(linearToSrgb(clamp01(rgbLin[1]))),
+    clamp01(linearToSrgb(clamp01(rgbLin[2])))
+  ]);
+};
+
+// Generate a tasteful, color-theory-driven palette of `count` hex colors
+export const rndcolors = function (count = 8) {
+  const baseHue = random() * 360;
+  const strategy = Math.floor(random() * 4);
+  const specs = [];
+
+  if (strategy === 0) {
+    // 1. Editorial Accent + Neutrals (in the spirit of Classic RWB)
+    const compHue = (baseHue + 165 + random() * 30) % 360;
+    specs.push(
+      [0.68, 0.14, baseHue],                      // soft primary accent
+      [0.88, 0.015, baseHue],                     // light warm/cool grey
+      [0.62, 0.035, compHue],                     // muted slate complement
+      [0.95, 0.025, (baseHue + 40) % 360],        // warm ivory / paper tint
+      [0.48, 0.13, baseHue],                      // deep primary shade
+      [0.74, 0.11, (baseHue + 35) % 360],         // secondary warm/analogous accent
+      [0.54, 0.08, compHue],                      // deeper complement
+      [0.76, 0.02, compHue]                       // mid neutral pewter
+    );
+  } else if (strategy === 1) {
+    // 2. Split-Complementary Ceramic
+    const h2 = (baseHue + 150) % 360;
+    const h3 = (baseHue + 210) % 360;
+    specs.push(
+      [0.64, 0.13, baseHue],
+      [0.92, 0.02, baseHue],
+      [0.60, 0.10, h2],
+      [0.78, 0.09, h3],
+      [0.48, 0.11, baseHue],
+      [0.72, 0.03, h2],
+      [0.52, 0.09, h3],
+      [0.84, 0.05, (baseHue + 30) % 360]
+    );
+  } else if (strategy === 2) {
+    // 3. Triadic Mineral (muted saturation, distinct lightness steps)
+    const dir = random() < 0.5 ? 1 : -1;
+    const h2 = (baseHue + dir * 120 + 360) % 360;
+    const h3 = (baseHue + dir * 240 + 360) % 360;
+    specs.push(
+      [0.65, 0.12, baseHue],
+      [0.91, 0.025, (baseHue + 20) % 360],
+      [0.58, 0.10, h2],
+      [0.76, 0.11, h3],
+      [0.49, 0.09, baseHue],
+      [0.74, 0.07, h2],
+      [0.55, 0.03, h3],
+      [0.83, 0.06, baseHue]
+    );
+  } else {
+    // 4. Analogous Woodblock / Golden-Angle Harmony
+    const step = 32 + random() * 20;
+    const lightnessRing = [0.66, 0.90, 0.56, 0.78, 0.48, 0.72, 0.60, 0.84];
+    const chromaRing = [0.12, 0.02, 0.10, 0.11, 0.11, 0.04, 0.09, 0.06];
+    for (let i = 0; i < 8; i++) {
+      specs.push([
+        lightnessRing[i],
+        chromaRing[i],
+        (baseHue + i * step) % 360
+      ]);
+    }
+  }
+
+  const out = [];
+  for (let i = 0; i < count; i++) {
+    const [L, C, H] = specs[i % specs.length];
+    const jitterL = clamp01(L + (random() - 0.5) * 0.04);
+    const jitterC = Math.max(0.01, C + (random() - 0.5) * 0.02);
+    out.push(oklchToHex(jitterL, jitterC, H));
+  }
+  return out;
+};
+
+// Permute palette colors so face-class assignments change visibly
+export const shufflePalette = function (pal) {
+  if (!Array.isArray(pal) || pal.length <= 1) return [...(pal || rwb_palette)];
+  const next = [...pal];
+  // Fisher-Yates shuffle, ensuring at least the first few slots change
+  for (let attempt = 0; attempt < 5; attempt++) {
+    for (let i = next.length - 1; i > 0; i--) {
+      const j = Math.floor(random() * (i + 1));
+      const tmp = next[i];
+      next[i] = next[j];
+      next[j] = tmp;
+    }
+    const changed = next.some((c, idx) => c !== pal[idx]);
+    if (changed) break;
+  }
+  return next;
+};
+
+=== END FILE: artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/palettes.js ===
+
+=== FILE: artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/parser.d.ts | 490 bytes | SHA-256 53e24e49f81457144628c932fa2169b4a71bc35ec741d467fe1be2d9a7952120 ===
+export interface Polyhedron {
+  name: string;
+  vertices: number[][];
+  faces: number[][];
+  edges(): number[][];
+}
+
+export interface RecipeParser {
+  parse(source: string): Array<{ op: string; args: number[] }>;
+}
+
+export function setOpParser(parser: RecipeParser): void;
+export function parseOpList(spec: string): Array<{ op: string; args: number[] }>;
+export function generatePoly(spec: string, customSeed?: {
+  vertices: number[][];
+  faces: number[][];
+  name: string;
+}): Polyhedron;
+
+=== END FILE: artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/parser.d.ts ===
+
+=== FILE: artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/parser.js | 4795 bytes | SHA-256 6b41be20f3c44a3d53f27c83cc9f073613fb80c809919a46ac2c7b249d572c59 ===
+// Polyhédronisme
+// ===================================================================================================
+//
+// A toy for constructing and manipulating polyhedra and other meshes
+//
+// Copyright 2026, Anselm Levskaya
+// Released under the MIT License
+
+/* eslint-disable-camelcase */
+/* eslint-disable standard/array-bracket-even-spacing */
+/* eslint-disable no-multi-spaces */
+
+import * as polyhedron from './polyhedron.js';
+import * as topo from './topo_operators.js';
+import * as geo from './geo_operators.js';
+
+// Load peg.js parser for operator-chain-on-base-polyhedra recipes
+let opParser = null;
+
+export const setOpParser = function (parser) {
+  opParser = parser;
+};
+
+export const parseOpList = function (spec) {
+  return opParser.parse(spec);
+};
+
+
+// Parser Routines
+// ===================================================================================================
+
+const primitiveMap = {
+  'T': polyhedron.tetrahedron,
+  'O': polyhedron.octahedron,
+  'C': polyhedron.cube,
+  'I': polyhedron.icosahedron,
+  'D': polyhedron.dodecahedron,
+  'P': polyhedron.prism,      // takes integer arg
+  'A': polyhedron.antiprism,  // takes integer arg
+  'Y': polyhedron.pyramid,    // takes integer arg
+  'J': polyhedron.johnson,    // takes integer arg
+  'U': polyhedron.cupola,     // takes integer arg
+  'V': polyhedron.anticupola  // takes integer arg
+};
+
+const opMap = {
+  'd': topo.dual,
+  'a': topo.ambo,
+  'k': topo.kisN,
+  'g': topo.gyro,
+  'p': topo.propellor,
+  'r': topo.reflect,
+  'c': topo.chamfer,
+  'w': topo.whirl,
+  'n': topo.insetN, // -->needle
+  'x': topo.extrudeN,
+  'l': topo.loft,
+  'P': topo.perspectiva1,
+  'q': topo.quinto,
+  'u': topo.trisub,
+  // 'O': topo.quadsub,
+  // z --> topo.zip
+  'L': topo.lace,
+  'I': topo.joinlace, // change symbol...
+  'K': topo.stake,
+  'H': topo.hollow,
+  // join kis-kis ?
+  'Z': topo.triangulate,
+  'C': geo.canonicalize,
+  'S': geo.symmetrize,
+  'A': geo.adjustXYZ
+};
+// unclaimed: yihfzv
+
+// List of basic equivalences, easier to replace before parsing.
+const specReplacements = [
+  [/e/g, 'aa'],   // e --> aa   (abbr. for explode)
+  [/b/g, 'ta'],   // b --> ta   (abbr. for bevel)
+  [/o/g, 'jj'],   // o --> jj   (abbr. for ortho)
+  [/m/g, 'kj'],   // m --> kj   (abbr. for meta)
+  [/t\(([^)]+)\)/g, 'dk($1)d'], // t(n,...) --> dk(n,...)d
+  [/t(\d*)/g, 'dk$1d'],  // t(n) --> dk(n)d  (dual operations)
+  [/j/g, 'da'],   // j --> da   (dual-ambo, since ad = a)
+  [/s/g, 'dg'],   // s --> dg   (dual-gyro, since gd = g)
+  [/dd/g, ''],    // dd --> null  (order 2)
+  [/ad/g, 'a'],   // ad --> a   (a_ = ad_)
+  [/gd/g, 'g'],   // gd --> g   (g_ = gd_)
+  [/aO$/g, 'aC'],  // aO --> aC  (for uniqueness)
+  [/aI$/g, 'aD'],  // aI --> aD  (for uniqueness)
+  [/gO$/g, 'gC'],  // gO --> gC  (for uniqueness)
+  [/gI$/g, 'gD']];  // gI --> gD  (for uniqueness)
+
+// Execute rewrite rules.
+const transformPass = function (notation) {
+  let expanded = notation;
+  for (let [orig, equiv] of specReplacements) {
+    expanded = expanded.replace(orig, equiv);
+  }
+  console.log(`${notation} executed as ${expanded}`);
+  return expanded;
+};
+
+// Applies func fn to array args i.e. f, [1,2,3] -> f(1,2,3)
+const dispatch = function (fn, args) {
+  return fn.apply(this, args || []);
+};
+
+// Browser-facing safety bound used by the Toroidal Surface Studio integration.
+// It prevents a chained recipe from proceeding into another expensive
+// operation after an earlier step has already created excessive geometry.
+const MAX_RECIPE_VERTICES = 12000;
+const MAX_RECIPE_FACES = 12000;
+
+const assertInteractiveSize = function (poly) {
+  if (poly.vertices.length > MAX_RECIPE_VERTICES || poly.faces.length > MAX_RECIPE_FACES) {
+    throw new Error(`Recipe exceeds the interactive geometry limit (${MAX_RECIPE_VERTICES} vertices or faces).`);
+  }
+};
+
+// Create polyhedron from notation.
+export const generatePoly = function (spec, customSeed) {
+  const transformedSpec = transformPass(spec);
+  const opList = opParser.parse(transformedSpec).reverse();
+
+  let op = opList.shift();
+  const baseFunc = primitiveMap[op['op']];
+  const baseArgs = op['args'];
+  let poly = customSeed
+    ? new polyhedron.Polyhedron(customSeed.vertices.map(v => [...v]), customSeed.faces.map(f => [...f]), customSeed.name)
+    : dispatch(baseFunc, baseArgs);
+  assertInteractiveSize(poly);
+
+  for (op of opList) {
+    const opFunc = opMap[op['op']];
+    const opArgs = [poly].concat(op['args']);
+    poly = dispatch(opFunc, opArgs);
+    assertInteractiveSize(poly);
+  }
+
+  // Recenter polyhedra at origin and rescale.
+  poly.vertices = geo.recenter(poly.vertices, poly.edges());
+  poly.vertices = geo.rescale(poly.vertices);
+
+  // Color the faces of the polyhedra for display.
+  poly = polyhedron.paintPolyhedron(poly);
+
+  // Return the poly object.
+  return poly;
+};
+
+=== END FILE: artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/parser.js ===
+
+=== FILE: artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/polyhedron.js | 15752 bytes | SHA-256 c1cc5276e6965ca045eb96ca9264a6d43d93a54f9ee4b98088508b2d538a1b70 ===
+// Polyhédronisme
+// ===================================================================================================
+//
+// A toy for constructing and manipulating polyhedra.
+//
+// Copyright 2026, Anselm Levskaya
+// Released under the MIT License
+//
+
+/* eslint-disable camelcase */
+/* eslint-disable standard/array-bracket-even-spacing */
+import { add, sub, mult, mag2, linePointDist2, normal, __range__,
+  random, sigfigs, planararea, faceSignature, sqrt, sin, cos, PI, pow } from './geo.js';
+import { canonicalXYZ, adjustXYZ } from './geo_operators.js';
+import { sortFacesCarefully } from './depth.js';
+import { rwb_palette, PRESET_PALETTES, hextofloats, floatstohex, hsl2rgb,
+  rndcolors, shufflePalette, normalizeHex } from './palettes.js';
+
+export { rwb_palette, PRESET_PALETTES, hextofloats, floatstohex, hsl2rgb,
+  rndcolors, shufflePalette, normalizeHex };
+
+export const VISIBILITY_ZNORMAL_CUTOFF = -Infinity;
+export const COLOR_METHOD = 'signature';
+export const COLOR_SENSITIVITY = 2;
+
+
+// Polyhedra Functions
+// =================================================================================================
+//
+// Topology stored as set of faces.  Each face is list of n vertex indices
+// corresponding to one oriented, n-sided face.  Vertices listed clockwise as seen from outside.
+
+// Generate an array of edges [v1,v2] for the face.
+const faceToEdges = function (face) {
+  const edges = [];
+  let [v1] = face.slice(-1);
+  for (let v2 of face) {
+    edges.push([v1, v2]);
+    v1 = v2;
+  }
+  return edges;
+};
+
+
+// Polyhedra Coloring Functions
+// =================================================================================================
+export const palette = function (n, pal = (typeof PALETTE !== 'undefined' ? PALETTE : rwb_palette)) {
+  const p = (pal && pal.length) ? pal : rwb_palette;
+  const k = ((n % p.length) + p.length) % p.length;
+  return hextofloats(p[k]);
+};
+
+// Color the faces of the polyhedra for display
+export const paintPolyhedron = function (poly) {
+  poly.face_classes = [];
+  const colormemory = {};
+
+  // memoized color assignment to faces of similar areas
+  const colorassign = function (hash, colormemory) {
+    // const hash = ar;
+    if (hash in colormemory) {
+      return colormemory[hash];
+    } else {
+      const fclr = Object.keys(colormemory).length;
+      colormemory[hash] = fclr;
+      return fclr;
+    }
+  };
+
+  for (var f of poly.faces) {
+    var clr, face_verts;
+    if (COLOR_METHOD === 'area') {
+      // color by face planar area assuming flatness
+      face_verts = f.map(v => poly.vertices[v])
+      clr = colorassign(sigfigs(planararea(face_verts), COLOR_SENSITIVITY), colormemory);
+    } else if (COLOR_METHOD === 'signature') {
+      // color by congruence signature
+      face_verts = f.map(v => poly.vertices[v])
+      clr = colorassign(faceSignature(face_verts, COLOR_SENSITIVITY), colormemory);
+    } else {
+      // color by face-sidedness
+      clr = f.length - 3;
+    }
+    poly.face_classes.push(clr);
+  }
+  poly.num_face_classes = Object.keys(colormemory).length;
+  console.log(poly.num_face_classes + ' face classes');
+  return poly;
+};
+
+// z sorts faces of poly
+// -------------------------------------------------------------------------
+export const sortFaces = function (poly, mode = 'FAST') {
+  if (mode === 'FAST') {
+    sortFacesFast(poly); // defined below
+  } else {
+    sortFacesCarefully(poly); // much, much more complicated, slower, ~perfect
+  }
+}
+
+// Very fast, practical face-ordering that works fine for most polyhedra.
+// - Fails for mixtures of long, thin faces and smaller polygons.
+export const sortFacesFast = function (poly) {
+  const centroids = poly.centers();
+  const normals = poly.normals();
+
+  // Painter's algorithm
+  // const zCentroidSort = (a, b) => a[0][2] - b[0][2];
+
+  // Modified Painter's algorithm
+  // First sort by faces pointing backwards, if both point forwards compare centroids z-depth.
+  const zCentroidNormalSort = function (a, b) {
+    return -1000 * (a[1][2] < -0.01) + 1000 * (b[1][2] < -0.01) + a[0][2] - b[0][2];
+  }
+  const zsortIndex = poly.faces
+    .map((_, idx) => [centroids[idx], normals[idx], idx])
+    .sort(zCentroidNormalSort)
+    .map(x => x[2]);
+
+  // sort all face-associated properties
+  poly.faces = zsortIndex.map(idx => poly.faces[idx]);
+  poly.face_classes = zsortIndex.map(idx => poly.face_classes[idx]);
+  poly.visibility = zsortIndex.map(idx => normals[idx][2] > VISIBILITY_ZNORMAL_CUTOFF);
+};
+
+
+export class Polyhedron {
+  // constructor of initially null polyhedron
+  constructor (verts, faces, name) {
+    // array of faces.  faces.length = # faces
+    this.faces = faces || [];
+    // array of vertex coords.  vertices.length = # of vertices
+    this.vertices  = verts || [];
+    // name used for linking
+    this.name = name  || 'null polyhedron';
+    // used for rendering
+    this.visibility = [];
+  }
+
+  // return a non-redundant list of the polyhedron's edges
+  edges () {
+    let e, a, b;
+    const uniqEdges = {};
+    const faceEdges = this.faces.map(faceToEdges);
+    for (let edgeSet of faceEdges) {
+      for (e of edgeSet) {
+        if (e[0] < e[1]) {
+          [a, b] = e;
+        } else {
+          [b, a] = e;
+        }
+        uniqEdges[`${a}~${b}`] = e;
+      }
+    }
+    return Object.values(uniqEdges);
+  }
+
+  // get array of face centers
+  centers () {
+    const centersArray = [];
+    for (let face of this.faces) {
+      let fcenter = [0, 0, 0];
+      // average vertex coords
+      for (let vidx of face) {
+        fcenter = add(fcenter, this.vertices[vidx]);
+      }
+      centersArray.push(mult(1.0 / face.length, fcenter));
+    }
+    // return face-ordered array of centroids
+    return centersArray;
+  }
+
+  // get array of face normals
+  normals () {
+    const normalsArray = [];
+    for (let face of this.faces) {
+      normalsArray.push(normal(face.map(vidx => this.vertices[vidx])));
+    }
+    return normalsArray;
+  }
+
+  // get array of array of vertices in faces
+  faceVerts () {
+    const vertsArray = [];
+    for (let face of this.faces) {
+      vertsArray.push(face.map(vidx => this.vertices[vidx]));
+    }
+    return vertsArray;
+  }
+
+  // informative string
+  data () {
+    const nEdges = (this.faces.length + this.vertices.length) - 2; // E = V + F - 2
+    return `${this.faces.length} faces, ${nEdges} edges, ${this.vertices.length} vertices`;
+  }
+
+  moreData () {
+    return `min edge length ${this.minEdgeLength().toPrecision(2)}<br>` +
+           `min face radius ${this.minFaceRadius().toPrecision(2)}`;
+  }
+
+  minEdgeLength () {
+    let min2 = Number.MAX_VALUE;
+    // Compute minimum edge length
+    for (let e of this.edges()) {
+      // square of edge length
+      const d2 = mag2(sub(this.vertices[e[0]], this.vertices[e[1]]));
+      if (d2 < min2) {
+        min2 = d2;
+      }
+    }
+    // This is normalized if rescaling has happened.
+    return sqrt(min2);
+  }
+
+  minFaceRadius () {
+    let min2 = Number.MAX_VALUE;
+    const nFaces = this.faces.length;
+    const centers = this.centers();
+    for (let f = 0, end = nFaces; f < end; f++) {
+      const c = centers[f];
+      for (let e of faceToEdges(this.faces[f])) {
+        // Check distance from center to each edge.
+        const de2 = linePointDist2(this.vertices[e[0]], this.vertices[e[1]], c);
+        if (de2 < min2) {
+          min2 = de2;
+        }
+      }
+    }
+    return sqrt(min2);
+  }
+}
+
+
+// ===================================================================================================
+// Primitive Polyhedra Seeds
+// ===================================================================================================
+
+export const tetrahedron = function () {
+  const poly = new Polyhedron();
+  poly.name = 'T';
+  poly.faces = [ [0, 1, 2], [0, 2, 3], [0, 3, 1], [1, 3, 2] ];
+  poly.vertices  = [ [1.0, 1.0, 1.0], [1.0, -1.0, -1.0], [-1.0, 1.0, -1.0], [-1.0, -1.0, 1.0] ];
+  return poly;
+};
+
+export const octahedron = function () {
+  const poly = new Polyhedron();
+  poly.name = 'O';
+  poly.faces = [ [0, 1, 2], [0, 2, 3], [0, 3, 4], [0, 4, 1], [1, 4, 5], [1, 5, 2], [2, 5, 3], [3, 5, 4] ];
+  poly.vertices  = [ [0, 0, 1.414], [1.414, 0, 0], [0, 1.414, 0], [-1.414, 0, 0], [0, -1.414, 0], [0, 0, -1.414] ];
+  return poly;
+};
+
+export const cube = function () {
+  const poly = new Polyhedron();
+  poly.name = 'C';
+  poly.faces = [ [3, 0, 1, 2], [3, 4, 5, 0], [0, 5, 6, 1], [1, 6, 7, 2], [2, 7, 4, 3], [5, 4, 7, 6] ];
+  poly.vertices  = [
+    [0.707, 0.707, 0.707], [-0.707, 0.707, 0.707], [-0.707, -0.707, 0.707], [0.707, -0.707, 0.707],
+    [0.707, -0.707, -0.707], [0.707, 0.707, -0.707], [-0.707, 0.707, -0.707], [-0.707, -0.707, -0.707] ];
+  return poly;
+};
+
+export const icosahedron = function () {
+  const poly = new Polyhedron();
+  poly.name = 'I';
+  poly.faces = [ [0, 1, 2], [0, 2, 3], [0, 3, 4], [0, 4, 5],
+    [0, 5, 1], [1, 5, 7], [1, 7, 6], [1, 6, 2],
+    [2, 6, 8], [2, 8, 3], [3, 8, 9], [3, 9, 4],
+    [4, 9, 10], [4, 10, 5], [5, 10, 7], [6, 7, 11],
+    [6, 11, 8], [7, 10, 11], [8, 11, 9], [9, 11, 10] ];
+
+  poly.vertices = [ [0, 0, 1.176], [1.051, 0, 0.526],
+    [0.324, 1.0, 0.525], [-0.851, 0.618, 0.526],
+    [-0.851, -0.618, 0.526], [0.325, -1.0, 0.526],
+    [0.851, 0.618, -0.526], [0.851, -0.618, -0.526],
+    [-0.325, 1.0, -0.526], [-1.051, 0, -0.526],
+    [-0.325, -1.0, -0.526], [0, 0, -1.176] ];
+  return poly;
+};
+
+export const dodecahedron = function () {
+  const poly = new Polyhedron();
+  poly.name = 'D';
+  poly.faces = [ [0, 1, 4, 7, 2], [0, 2, 6, 9, 3], [0, 3, 8, 5, 1],
+    [1, 5, 11, 10, 4], [2, 7, 13, 12, 6], [3, 9, 15, 14, 8],
+    [4, 10, 16, 13, 7], [5, 8, 14, 17, 11], [6, 12, 18, 15, 9],
+    [10, 11, 17, 19, 16], [12, 13, 16, 19, 18], [14, 15, 18, 19, 17] ];
+  poly.vertices = [ [0, 0, 1.07047], [0.713644, 0, 0.797878],
+    [-0.356822, 0.618, 0.797878], [-0.356822, -0.618, 0.797878],
+    [0.797878, 0.618034, 0.356822], [0.797878, -0.618, 0.356822],
+    [-0.934172, 0.381966, 0.356822], [0.136294, 1.0, 0.356822],
+    [0.136294, -1.0, 0.356822], [-0.934172, -0.381966, 0.356822],
+    [0.934172, 0.381966, -0.356822], [0.934172, -0.381966, -0.356822],
+    [-0.797878, 0.618, -0.356822], [-0.136294, 1.0, -0.356822],
+    [-0.136294, -1.0, -0.356822], [-0.797878, -0.618034, -0.356822],
+    [0.356822, 0.618, -0.797878], [0.356822, -0.618, -0.797878],
+    [-0.713644, 0, -0.797878], [0, 0, -1.07047] ];
+  return poly;
+};
+
+export const prism = function (n) {
+  let i;
+  const theta = (2 * PI) / n; // pie angle
+  const h = sin(theta / 2); // half-edge
+  let poly = new Polyhedron();
+  poly.name = `P${n}`;
+
+  for (i = 0; i < n; i++) { // vertex #'s 0 to n-1 around one face
+    poly.vertices.push([-cos(i * theta), -sin(i * theta),  -h]);
+  }
+  for (i = 0; i < n; i++) { // vertex #'s n to 2n-1 around other
+    poly.vertices.push([-cos(i * theta), -sin(i * theta), h]);
+  }
+
+  poly.faces.push(__range__(n - 1, 0, true));  // top
+  poly.faces.push(__range__(n, 2 * n, false)); // bottom
+  for (i = 0; i < n; i++) { // n square sides
+    poly.faces.push([i, (i + 1) % n, ((i + 1) % n) + n, i + n]);
+  }
+
+  poly = adjustXYZ(poly, 1);
+  return poly;
+};
+
+export const antiprism = function (n) {
+  let i;
+  const theta = (2 * PI) / n; // pie angle
+  let h = sqrt(1 - (4 / ((4 + (2 * cos(theta / 2))) - (2 * cos(theta)))));
+  let r = sqrt(1 - (h * h));
+  const f = sqrt((h * h) + pow(r * cos(theta / 2), 2));
+  // correction so edge midpoints (not vertices) on unit sphere
+  r = -r / f;
+  h = -h / f;
+  let poly = new Polyhedron();
+  poly.name = `A${n}`;
+
+  for (i = 0; i < n; i++) { // vertex #'s 0...n-1 around one face
+    poly.vertices.push([r * cos(i * theta), r * sin(i * theta), h]);
+  }
+  for (i = 0; i < n; i++) { // vertex #'s n...2n-1 around other
+    poly.vertices.push([r * cos((i + 0.5) * theta), r * sin((i + 0.5) * theta), -h]);
+  }
+
+  poly.faces.push(__range__(n - 1, 0, true));   // top
+  poly.faces.push(__range__(n, (2 * n) - 1, true)); // bottom
+  for (i = 0; i <= n - 1; i++) { // 2n triangular sides
+    poly.faces.push([i, (i + 1) % n, i + n]);
+    poly.faces.push([i, i + n, ((((n + i) - 1) % n) + n)]);
+  }
+
+  poly = adjustXYZ(poly, 1);
+  return poly;
+};
+
+export const pyramid = function (n) {
+  let i;
+  const theta = (2 * PI) / n; // pie angle
+  const height = 1;
+  let poly = new Polyhedron();
+  poly.name = `Y${n}`;
+
+  for (i = 0; i < n; i++) { // vertex #'s 0...n-1 around one face
+    poly.vertices.push([-cos(i * theta), -sin(i * theta), -0.2]);
+  }
+  poly.vertices.push([0, 0, height]); // apex
+
+  poly.faces.push(__range__(n - 1, 0, true)); // base
+  for (i = 0; i < n; i++) { // n triangular sides
+    poly.faces.push([i, (i + 1) % n, n]);
+  }
+
+  poly = canonicalXYZ(poly, 3);
+  return poly;
+};
+
+export const cupola = function (n, alpha, height) {
+  let i;
+  if (n === undefined) { n = 3; }
+  if (alpha === undefined) { alpha = 0.0; }
+
+  let poly = new Polyhedron();
+  poly.name = `U${n}`;
+
+  if (n < 2) {
+    return poly;
+  }
+
+  let s = 1.0;
+  // alternative face/height scaling
+  // let rb = s / 2 / sin(PI / 2 / n - alpha);
+  let rb = s / 2 / sin(PI / 2 / n);
+  let rt = s / 2 / sin(PI / n);
+  if (height === undefined) {
+    height = (rb - rt);
+    // set correct height for regularity for n=3,4,5
+    if (n >= 2 && n <= 5) {
+      height = s * sqrt(1 - 1 / 4 / sin(PI / n) / sin(PI / n));
+    }
+  }
+  // init 3N vertices
+  for (i = 0; i < 3 * n; i++) {
+    poly.vertices.push([0, 0, 0]);
+  }
+  // fill vertices
+  for (i = 0; i < n; i++) {
+    poly.vertices[2 * i] = [
+      rb * cos(PI * (2 * i) / n + PI / 2 / n + alpha),
+      rb * sin(PI * (2 * i) / n + PI / 2 / n + alpha),
+      0.0];
+    poly.vertices[2 * i + 1] = [
+      rb * cos(PI * (2 * i + 1) / n + PI / 2 / n - alpha),
+      rb * sin(PI * (2 * i + 1) / n + PI / 2 / n - alpha),
+      0.0];
+    poly.vertices[2 * n + i] = [
+      rt * cos(2 * PI * i / n),
+      rt * sin(2 * PI * i / n),
+      height];
+  }
+
+  poly.faces.push(__range__(2 * n - 1, 0, true)); // base
+  poly.faces.push(__range__(2 * n, 3 * n - 1, true)); // top
+  for (i = 0; i < n; i++) { // n triangular sides and n square sides
+    poly.faces.push([(2 * i + 1) % (2 * n), (2 * i + 2) % (2 * n), 2 * n + (i + 1) % n]);
+    poly.faces.push([2 * i, (2 * i + 1) % (2 * n), 2 * n + (i + 1) % n, 2 * n + i]);
+  }
+
+  return poly;
+}
+
+export const anticupola = function (n, alpha, height) {
+  let i;
+  if (n === undefined) { n = 3; }
+  if (alpha === undefined) { alpha = 0.0; }
+
+  let poly = new Polyhedron();
+  poly.name = `U${n}`;
+
+  if (n < 3) {
+    return poly;
+  }
+
+  let s = 1.0;
+  // alternative face/height scaling
+  // let rb = s / 2 / sin(PI / 2 / n - alpha);
+  let rb = s / 2 / sin(PI / 2 / n);
+  let rt = s / 2 / sin(PI / n);
+  if (height === undefined) {
+    height = (rb - rt);
+  }
+  // init 3N vertices
+  for (i = 0; i < 3 * n; i++) {
+    poly.vertices.push([0, 0, 0]);
+  }
+  // fill vertices
+  for (i = 0; i < n; i++) {
+    poly.vertices[2 * i] = [
+      rb * cos(PI * (2 * i) / n + alpha),
+      rb * sin(PI * (2 * i) / n + alpha),
+      0.0];
+    poly.vertices[2 * i + 1] = [
+      rb * cos(PI * (2 * i + 1) / n - alpha),
+      rb * sin(PI * (2 * i + 1) / n - alpha),
+      0.0];
+    poly.vertices[2 * n + i] = [
+      rt * cos(2 * PI * i / n),
+      rt * sin(2 * PI * i / n),
+      height];
+  }
+
+  poly.faces.push(__range__(2 * n - 1, 0, true)); // base
+  poly.faces.push(__range__(2 * n, 3 * n - 1, true)); // top
+  // n triangular sides and n square sides
+  for (i = 0; i < n; i++) {
+    poly.faces.push([(2 * i) % (2 * n), (2 * i + 1) % (2 * n), 2 * n + (i) % n]);
+    poly.faces.push([2 * n + (i + 1) % n, (2 * i + 1) % (2 * n), (2 * i + 2) % (2 * n)]);
+    poly.faces.push([2 * n + (i + 1) % n, 2 * n + (i) % n, (2 * i + 1) % (2 * n)]);
+  }
+
+  return poly;
+}
+
+// Johnson solids geometry in separate file
+export { johnson } from './johnson_solids.js';
+
+
+=== END FILE: artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/polyhedron.js ===
+
+=== FILE: artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/topo_operators.js | 35685 bytes | SHA-256 d28b64f5d5174068fd89a0287d2356242e61169b61b065fe2356f9feeef782e7 ===
+// Polyhédronisme
+// ===================================================================================================
+//
+// A toy for constructing and manipulating polyhedra and other meshes
+//
+// Includes implementation of the conway polyhedral operators derived
+// from code by mathematician and mathematical sculptor
+// George W. Hart http://www.georgehart.com/
+//
+// Copyright 2026, Anselm Levskaya
+// Released under the MIT License
+
+/* eslint-disable camelcase */
+/* eslint-disable standard/array-bracket-even-spacing */
+/* eslint-disable no-multi-spaces */
+
+import { add, sub, mult, unit, midpoint, oneThird, tween } from './geo.js';
+import { Polyhedron } from './polyhedron.js';
+
+// ===================================================================================================
+// Polyhedron Flagset Construct
+//
+// A Flag is an associative triple of a face index and two adjacent vertex vertidxs,
+// listed in geometric clockwise order (staring into the normal)
+//
+// Face_i -> V_i -> V_j
+//
+// They are a useful abstraction for defining topological transformations of the polyhedral mesh, as
+// one can refer to vertices and faces that don't yet exist or haven't been traversed yet in the
+// transformation code.
+//
+// A flag is similar in concept to a directed halfedge in halfedge data structures.
+//
+export const MAX_FACE_SIDEDNESS = 1000; // GLOBAL
+
+export class Polyflag {
+  constructor () {
+    this.flags = new Map();    // flags.get(faceName).get(vertName1) = vertName2
+    this.vertidxs = new Map(); // vertidxs.get(vertName) = vertex index in output Polyhedron
+    this.vertices = new Map(); // vertices.get(vertName) = [x, y, z] coordinates
+  }
+
+  // Add a new named vertex if not already present.
+  newV (vertName, coordinates) {
+    if (!this.vertices.has(vertName)) {
+      this.vertices.set(vertName, coordinates);
+    }
+  }
+
+  // Add a single directed half-edge (v1 -> v2) to faceName.
+  newFlag (faceName, vertName1, vertName2) {
+    let face = this.flags.get(faceName);
+    if (face === undefined) {
+      face = new Map();
+      this.flags.set(faceName, face);
+    }
+    face.set(vertName1, vertName2);
+  }
+
+  // Add a closed polygon cycle [v0, v1, ..., vk-1] (v0 -> v1 -> ... -> vk-1 -> v0) to faceName.
+  newFace (faceName, vertNames) {
+    let face = this.flags.get(faceName);
+    if (face === undefined) {
+      face = new Map();
+      this.flags.set(faceName, face);
+    }
+    const len = vertNames.length;
+    let v1 = vertNames[len - 1];
+    for (let i = 0; i < len; i++) {
+      const v2 = vertNames[i];
+      face.set(v1, v2);
+      v1 = v2;
+    }
+  }
+
+  // Add an open directed chain [v0, v1, ..., vk-1] (v0 -> v1 -> ... -> vk-1) to faceName.
+  newChain (faceName, vertNames) {
+    let face = this.flags.get(faceName);
+    if (face === undefined) {
+      face = new Map();
+      this.flags.set(faceName, face);
+    }
+    for (let i = 0; i < vertNames.length - 1; i++) {
+      face.set(vertNames[i], vertNames[i + 1]);
+    }
+  }
+
+  // Validate that all vertices are used and every face forms balanced closed cycles in O(V + E).
+  check () {
+    let bad = false;
+    const degrees = new Map();
+    for (const vName of this.vertices.keys()) {
+      degrees.set(vName, [0, 0]);
+    }
+
+    for (const [facename, face] of this.flags) {
+      for (const [fromV, toV] of face) {
+        const dFrom = degrees.get(fromV);
+        const dTo = degrees.get(toV);
+        if (!dFrom) {
+          console.log(`face ${facename} references undeclared vertex ${fromV}!`);
+          bad = true;
+        } else {
+          dFrom[0] += 1;
+        }
+        if (!dTo) {
+          console.log(`face ${facename} references undeclared vertex ${toV}!`);
+          bad = true;
+        } else {
+          dTo[1] += 1;
+        }
+        // Within each face map, every target vertex must also be a source vertex
+        if (!face.has(toV)) {
+          console.log(`face ${facename} vertex named ${toV} unbalanced!`);
+          bad = true;
+        }
+      }
+    }
+
+    for (const [vName, deg] of degrees) {
+      if (deg[0] === 0 && deg[1] === 0) {
+        console.log(`vertex named ${vName} not used!`);
+        bad = true;
+      } else if (deg[0] !== deg[1]) {
+        console.log(`vertex named ${vName} unbalanced! ${deg}`);
+        bad = true;
+      }
+    }
+
+    if (bad) {
+      throw new Error('Malformed polyflag!');
+    }
+  }
+
+  topoly () {
+    const poly = new Polyhedron();
+    poly.vertices = new Array(this.vertices.size);
+    poly.vertNames = new Array(this.vertices.size);
+
+    let ctr = 0; // first number the vertices
+    for (const [vname, coords] of this.vertices) {
+      poly.vertices[ctr] = coords;
+      poly.vertNames[ctr] = String(vname);
+      this.vertidxs.set(vname, ctr++);
+    }
+
+    poly.faces = new Array(this.flags.size);
+    poly.faceNames = new Array(this.flags.size);
+    ctr = 0;
+    for (const [fname, face] of this.flags) {
+      const first = face.values().next();
+      if (first.done) { continue; }
+      const v0 = first.value; // grab first vertex as starting point
+      const polyFace = [];
+      // build face out of all the edge relations in the flag map
+      let v = v0;
+      let faceCTR = 0;
+      do {
+        const vIdx = this.vertidxs.get(v);
+        if (vIdx === undefined) {
+          throw new Error(`Undefined vertex "${v}" in face "${fname}"`);
+        }
+        polyFace.push(vIdx);
+        v = face.get(v);
+        faceCTR++;
+        // necessary during development to prevent browser hangs on badly formed flagsets
+        if (faceCTR > MAX_FACE_SIDEDNESS) {
+          throw new Error(`Bad flag spec, have a neverending face: ${fname}`);
+        }
+      } while (v !== v0);
+      poly.faceNames[ctr] = String(fname);
+      poly.faces[ctr++] = polyFace;
+    }
+    if (ctr < poly.faces.length) {
+      poly.faces.length = ctr;
+      poly.faceNames.length = ctr;
+    }
+    poly.name = 'unknown polyhedron';
+    return poly;
+  }
+}
+
+
+// ===================================================================================================
+// Polyhedron Operators
+// ===================================================================================================
+
+// for each vertex of new polyhedron:
+//     call newV(Vname, xyz) with a symbolic name and coordinates
+// for each flag of new polyhedron:
+//     call newFlag(Fname, Vname1, Vname2) with a symbolic name for the new face
+//     and the symbolic names for the two vertices forming an oriented edge,
+//     or newFace(Fname, [Vname1, Vname2, ...]) for a closed polygon cycle.
+// ORIENTATION -must- be dealt with properly to make a manifold (correct) mesh.
+// Specifically, no edge v1->v2 can ever be crossed in the -same direction- by
+// two different faces - the convention is to define each face with a clockwise set of
+// vertices.
+//
+// call topoly() to assemble flags into polyhedron structure by following the orbits
+// of the vertex mapping stored in the flagset for each new face
+//
+// set name as appropriate
+
+// helper func to ensure unique names of midpoints
+export const midName = (v1, v2) => (v1 < v2 ? `${v1}_${v2}` : `${v2}_${v1}`);
+
+// Iterate over directed edges (v1, v2) of a face in clockwise order
+const forEachEdge = (face, fn) => {
+  const len = face.length;
+  let v1 = face[len - 1];
+  for (let i = 0; i < len; i++) {
+    const v2 = face[i];
+    fn(v1, v2);
+    v1 = v2;
+  }
+};
+
+// Iterate over consecutive vertex triplets (v1, v2, v3) of a face in clockwise order
+const forEachCorner = (face, fn) => {
+  const len = face.length;
+  let v1 = face[len - 2];
+  let v2 = face[len - 1];
+  for (let i = 0; i < len; i++) {
+    const v3 = face[i];
+    fn(v1, v2, v3);
+    v1 = v2;
+    v2 = v3;
+  }
+};
+
+
+// Kis
+// ------------------------------------------------------------------------------------------
+// Kis (abbreviated from triakis) transforms an N-sided face into an N-pyramid rooted at the
+// same base vertices.
+// only kis n-sided faces, but n==0 means kis all.
+//
+export const kisN = function (poly, n = 0, apexdist = 0.1) {
+  const hasExplicitApex = arguments.length >= 3 && arguments[2] !== undefined;
+  if (!n) { n = 0; }
+  console.log(`Taking kis of ${n === 0 ? '' : n}-sided faces of ${poly.name}...`);
+
+  const flag = new Polyflag();
+  for (let i = 0; i < poly.vertices.length; i++) {
+    // each old vertex is a new vertex
+    flag.newV(`v${i}`, poly.vertices[i]);
+  }
+
+  const normals = poly.normals();
+  const centers = poly.centers();
+  let foundAny = false;
+  for (let i = 0; i < poly.faces.length; i++) {
+    const f = poly.faces[i];
+    if (n === 0 || f.length === n) {
+      foundAny = true;
+      const apex = `apex${i}`;
+      // new vertex in center of n-sided face
+      flag.newV(apex, add(centers[i], mult(apexdist, normals[i])));
+      forEachEdge(f, (v1, v2) => {
+        flag.newFace(`${i}_v${v1}`, [`v${v1}`, `v${v2}`, apex]);
+      });
+    } else {
+      flag.newFace(`f${i}`, f.map(v => `v${v}`));
+    }
+  }
+
+  if (!foundAny) {
+    console.log(`No ${n}-fold components were found.`);
+  }
+
+  const newpoly = flag.topoly();
+  newpoly.name = `k${n === 0 ? '' : n}${poly.name}`;
+  newpoly._parent = poly;
+  newpoly._op = 'k';
+  newpoly._opArgs = hasExplicitApex ? [n, apexdist] : (n ? [n] : []);
+  return newpoly;
+};
+
+
+// Ambo
+// ------------------------------------------------------------------------------------------
+// The best way to think of the ambo operator is as a topological "tween" between a polyhedron
+// and its dual polyhedron.  Thus the ambo of a dual polyhedron is the same as the ambo of the
+// original. Also called "Rectify".
+//
+export const ambo = function (poly) {
+  console.log(`Taking ambo of ${poly.name}...`);
+  const flag = new Polyflag();
+
+  // For each face f in the original poly
+  for (let i = 0; i < poly.faces.length; i++) {
+    forEachCorner(poly.faces[i], (v1, v2, v3) => {
+      const m12 = midName(v1, v2);
+      const m23 = midName(v2, v3);
+      if (v1 < v2) { // vertices are the midpoints of all edges of original poly
+        flag.newV(m12, midpoint(poly.vertices[v1], poly.vertices[v2]));
+      }
+      // two new flags:
+      // One whose face corresponds to the original f:
+      flag.newFlag(`orig${i}`, m12, m23);
+      // Another flag whose face corresponds to (the truncated) v2:
+      flag.newFlag(`dual${v2}`, m23, m12);
+    });
+  }
+
+  const newpoly = flag.topoly();
+  newpoly.name = `a${poly.name}`;
+  newpoly._parent = poly;
+  newpoly._op = 'a';
+  newpoly._opArgs = [];
+  return newpoly;
+};
+
+
+// Gyro
+// ----------------------------------------------------------------------------------------------
+// This is the dual operator to "snub", i.e dual*Gyro = Snub.  It is a bit easier to implement
+// this way.
+//
+// Snub creates at each vertex a new face, expands and twists it, and adds two new triangles to
+// replace each edge.
+//
+export const gyro = function (poly) {
+  console.log(`Taking gyro of ${poly.name}...`);
+
+  const flag = new Polyflag();
+
+  // each old vertex is a new vertex
+  for (let i = 0; i < poly.vertices.length; i++) {
+    flag.newV(`v${i}`, unit(poly.vertices[i]));
+  }
+
+  // new vertices in center of each face
+  const centers = poly.centers();
+  for (let i = 0; i < poly.faces.length; i++) {
+    flag.newV(`center${i}`, unit(centers[i]));
+  }
+
+  for (let i = 0; i < poly.faces.length; i++) {
+    forEachCorner(poly.faces[i], (v1, v2, v3) => {
+      flag.newV(`${v1}~${v2}`, oneThird(poly.vertices[v1], poly.vertices[v2])); // new v in face
+      // 5-sided kite/pentagon for each directed edge of face i
+      flag.newFace(`${i}f${v1}`, [
+        `center${i}`,
+        `${v1}~${v2}`,
+        `${v2}~${v1}`,
+        `v${v2}`,
+        `${v2}~${v3}`
+      ]);
+    });
+  }
+
+  const newpoly = flag.topoly();
+  newpoly.name = `g${poly.name}`;
+  newpoly._parent = poly;
+  newpoly._op = 'g';
+  newpoly._opArgs = [];
+  return newpoly;
+};
+
+
+// Propellor
+// ------------------------------------------------------------------------------------------
+// builds a new 'skew face' by making new points along edges, 1/3rd the distance from v1->v2,
+// then connecting these into a new inset face.  This breaks rotational symmetry about the
+// faces, whirling them into gyres
+//
+export const propellor = function (poly) {
+  console.log(`Taking propellor of ${poly.name}...`);
+
+  const flag = new Polyflag();
+
+  // each old vertex is a new vertex
+  for (let i = 0; i < poly.vertices.length; i++) {
+    flag.newV(`v${i}`, unit(poly.vertices[i]));
+  }
+
+  for (let i = 0; i < poly.faces.length; i++) {
+    forEachCorner(poly.faces[i], (v1, v2, v3) => {
+      // new v in face, 1/3rd along edge
+      flag.newV(`${v1}~${v2}`, oneThird(poly.vertices[v1], poly.vertices[v2]));
+      // inset skew face of same sidedness as original face i
+      flag.newFlag(`in${i}`, `${v1}~${v2}`, `${v2}~${v3}`);
+      // quadrilateral around corner v2
+      flag.newFace(`${i}f${v2}`, [
+        `${v1}~${v2}`,
+        `${v2}~${v1}`,
+        `v${v2}`,
+        `${v2}~${v3}`
+      ]);
+    });
+  }
+
+  const newpoly = flag.topoly();
+  newpoly.name = `p${poly.name}`;
+  newpoly._parent = poly;
+  newpoly._op = 'p';
+  newpoly._opArgs = [];
+  return newpoly;
+};
+
+
+// Reflection
+// ------------------------------------------------------------------------------------------
+// geometric reflection through origin
+export const reflect = function (poly) {
+  console.log(`Taking reflection of ${poly.name}...`);
+  const newVertices = poly.vertices.map(v => mult(-1, v));
+  const newFaces = poly.faces.map(f => f.slice().reverse());
+  const newpoly = new Polyhedron(newVertices, newFaces, `r${poly.name}`);
+  newpoly._parent = poly;
+  newpoly._op = 'r';
+  newpoly._opArgs = [];
+  return newpoly;
+};
+
+
+// Dual
+// ------------------------------------------------------------------------------------------------
+// The dual of a polyhedron is another mesh wherein:
+// - every face in the original becomes a vertex in the dual
+// - every vertex in the original becomes a face in the dual
+//
+// So N_faces, N_vertices = N_dualfaces, N_dualvertices
+//
+// The new vertex coordinates are convenient to set to the original face centroids.
+//
+export const dual = function (poly) {
+  console.log(`Taking dual of ${poly.name}...`);
+
+  const flag = new Polyflag();
+
+  // Pre-register dual faces in primal vertex order (0 .. V-1) so dpoly.faces[v]
+  // corresponds directly to poly.vertices[v] in O(1) without a post-hoc intersection search.
+  const edgeToFace = new Array(poly.vertices.length);
+  for (let v = 0; v < poly.vertices.length; v++) {
+    edgeToFace[v] = new Map();
+    flag.flags.set(v, new Map());
+  }
+
+  for (let i = 0; i < poly.faces.length; i++) {
+    forEachEdge(poly.faces[i], (v1, v2) => {
+      // THIS ASSUMES that no 2 faces that share an edge share it in the same orientation!
+      // which of course never happens for proper manifold meshes, so get your meshes right.
+      edgeToFace[v1].set(v2, i);
+    });
+  }
+
+  const centers = poly.centers();
+  for (let i = 0; i < poly.faces.length; i++) {
+    flag.newV(i, centers[i]);
+  }
+
+  for (let i = 0; i < poly.faces.length; i++) {
+    forEachEdge(poly.faces[i], (v1, v2) => {
+      flag.newFlag(v1, edgeToFace[v2].get(v1), i);
+    });
+  }
+
+  const dpoly = flag.topoly(); // build topological dual from flags
+  dpoly.name = poly.name[0] !== 'd' ? `d${poly.name}` : poly.name.slice(1);
+  dpoly._parent = poly;
+  dpoly._op = 'd';
+  dpoly._opArgs = [];
+  return dpoly;
+};
+
+
+// Chamfer
+// ----------------------------------------------------------------------------------------
+// A truncation along a polyhedron's edges.
+// Chamfering or edge-truncation is similar to expansion, moving faces apart and outward,
+// but also maintains the original vertices. Adds a new hexagonal face in place of each
+// original edge.
+// A polyhedron with e edges will have a chamfered form containing 2e new vertices,
+// 3e new edges, and e new hexagonal faces. -- Wikipedia
+// See also http://dmccooey.com/polyhedra/Chamfer.html
+//
+// Q: what is the dual operation of chamfering? I.e.
+// if cX = dxdX, and xX = dcdX, what operation is x?
+// A: subdivision
+//
+// We could "almost" do this in terms of already-implemented operations:
+// cC = t4daC = t4jC, cO = t3daO, cD = t5daD, cI = t3daI
+// But it doesn't work for cases like T.
+
+export const chamfer = function (poly, dist = 0.5) {
+  console.log(`Taking chamfer of ${poly.name}...`);
+  if (!dist) { dist = 0.5; }
+
+  const flag = new Polyflag();
+  const normals = poly.normals();
+
+  // Move each old vertex further from the origin once.
+  for (let v = 0; v < poly.vertices.length; v++) {
+    flag.newV(`v${v}`, mult(1.0 + dist, poly.vertices[v]));
+  }
+
+  // For each face f in the original poly
+  for (let i = 0; i < poly.faces.length; i++) {
+    const f = poly.faces[i];
+    const normalOffset = mult(dist * 1.5, normals[i]);
+
+    for (let v of f) {
+      // Add a new vertex, moved parallel to normal.
+      flag.newV(`${i}_${v}`, add(poly.vertices[v], normalOffset));
+    }
+
+    forEachEdge(f, (v1, v2) => {
+      const v1new = `${i}_${v1}`;
+      const v2new = `${i}_${v2}`;
+      // One flag whose face corresponds to the original face:
+      flag.newFlag(`orig${i}`, v1new, v2new);
+      // And three flags for the edges of the new hexagon replacing edge (v1, v2):
+      flag.newChain(`hex${midName(v1, v2)}`, [`v${v2}`, v2new, v1new, `v${v1}`]);
+    });
+  }
+
+  const newpoly = flag.topoly();
+  newpoly.name = `c${poly.name}`;
+  newpoly._parent = poly;
+  newpoly._op = 'c';
+  newpoly._opArgs = [dist];
+  return newpoly;
+};
+
+
+// Whirl
+// ----------------------------------------------------------------------------------------------
+// Gyro followed by truncation of vertices centered on original faces.
+// This creates 2 new hexagons for every original edge.
+// (https://en.wikipedia.org/wiki/Conway_polyhedron_notation#Operations_on_polyhedra)
+//
+export const whirl = function (poly) {
+  console.log(`Taking whirl of ${poly.name}...`);
+
+  const flag = new Polyflag();
+
+  // each old vertex is a new vertex
+  for (let i = 0; i < poly.vertices.length; i++) {
+    flag.newV(`v${i}`, unit(poly.vertices[i]));
+  }
+
+  // new vertices around center of each face
+  const centers = poly.centers();
+
+  for (let i = 0; i < poly.faces.length; i++) {
+    forEachCorner(poly.faces[i], (v1, v2, v3) => {
+      // New vertex along edge
+      const v1_2 = oneThird(poly.vertices[v1], poly.vertices[v2]);
+      flag.newV(`${v1}~${v2}`, v1_2);
+      // New vertices near center of face
+      const cv1name = `center${i}~${v1}`;
+      const cv2name = `center${i}~${v2}`;
+      flag.newV(cv1name, unit(oneThird(centers[i], v1_2)));
+
+      // New hexagon for each original directed edge
+      flag.newFace(`${i}f${v1}`, [
+        cv1name,
+        `${v1}~${v2}`,
+        `${v2}~${v1}`,
+        `v${v2}`,
+        `${v2}~${v3}`,
+        cv2name
+      ]);
+      // New face in center of each old face
+      flag.newFlag(`c${i}`, cv1name, cv2name);
+    });
+  }
+
+  const newpoly = flag.topoly();
+  newpoly.name = `w${poly.name}`;
+  newpoly._parent = poly;
+  newpoly._op = 'w';
+  newpoly._opArgs = [];
+  return newpoly;
+};
+
+
+// Quinto
+// ----------------------------------------------------------------------------------------------
+// This creates a pentagon for every point in the original face, as well as one new inset face.
+export const quinto = function (poly) {
+  console.log(`Taking quinto of ${poly.name}...`);
+  const flag = new Polyflag();
+  const centers = poly.centers();
+
+  // For each face f in the original poly
+  for (let i = 0; i < poly.faces.length; i++) {
+    const centroid = centers[i];
+    forEachCorner(poly.faces[i], (v1, v2, v3) => {
+      const t12 = midName(v1, v2);
+      const t23 = midName(v2, v3);
+      const in12 = `inner_${i}_${t12}`;
+      const in23 = `inner_${i}_${t23}`;
+
+      // for each face-corner, we make two new points:
+      const midpt = midpoint(poly.vertices[v1], poly.vertices[v2]);
+      flag.newV(t12, midpt);
+      flag.newV(in12, midpoint(midpt, centroid));
+      // and add the old corner-vertex
+      flag.newV(`v${v2}`, poly.vertices[v2]);
+
+      // pentagon for each vertex in original face
+      flag.newFace(`f${i}_${v2}`, [in12, t12, `v${v2}`, t23, in23]);
+
+      // inner rotated face of same vertex-number as original
+      flag.newFlag(`f_in_${i}`, in12, in23);
+    });
+  }
+
+  const newpoly = flag.topoly();
+  newpoly.name = `q${poly.name}`;
+  newpoly._parent = poly;
+  newpoly._op = 'q';
+  newpoly._opArgs = [];
+  return newpoly;
+};
+
+
+// "Loft" operator / inset / extrude
+// ------------------------------------------------------------------------------------------
+export const insetN = function (poly, n = 0, inset_dist = 0.5, popout_dist = -0.2) {
+  if (!n) { n = 0; }
+  if (inset_dist === undefined) { inset_dist = 0.5; }
+  if (popout_dist === undefined) { popout_dist = -0.2; }
+
+  console.log(`Taking inset of ${n === 0 ? '' : n}-sided faces of ${poly.name}...`);
+
+  const flag = new Polyflag();
+  for (let i = 0; i < poly.vertices.length; i++) {
+    // each old vertex is a new vertex
+    flag.newV(`v${i}`, poly.vertices[i]);
+  }
+
+  const normals = poly.normals();
+  const centers = poly.centers();
+  let foundAny = false; // alert if don't find any
+
+  for (let i = 0; i < poly.faces.length; i++) {
+    const f = poly.faces[i];
+    if (n === 0 || f.length === n) {
+      foundAny = true;
+      const popVec = mult(popout_dist, normals[i]);
+      for (let v of f) {
+        flag.newV(`f${i}v${v}`, add(tween(poly.vertices[v], centers[i], inset_dist), popVec));
+      }
+      forEachEdge(f, (v1, v2) => {
+        flag.newFace(`${i}v${v1}`, [`v${v1}`, `v${v2}`, `f${i}v${v2}`, `f${i}v${v1}`]);
+        // new inset, extruded face
+        flag.newFlag(`ex${i}`, `f${i}v${v1}`, `f${i}v${v2}`);
+      });
+    } else {
+      flag.newFace(i, f.map(v => `v${v}`)); // same old flag, if non-n
+    }
+  }
+
+  if (!foundAny) {
+    console.log(`No ${n}-fold components were found.`);
+  }
+
+  const newpoly = flag.topoly();
+  newpoly.name = `n${n === 0 ? '' : n}${poly.name}`;
+  newpoly._parent = poly;
+  newpoly._op = 'n';
+  newpoly._opArgs = [n, inset_dist, popout_dist];
+  return newpoly;
+};
+
+// extrudeN
+// ------------------------------------------------------------------------------------------
+// for compatibility with older operator spec
+export const extrudeN = function (poly, n = 0, popout_dist = 0.3) {
+  const newpoly = insetN(poly, n, 0.0, popout_dist);
+  newpoly.name = `x${!n ? '' : n}${poly.name}`;
+  return newpoly;
+};
+
+// loft
+// ------------------------------------------------------------------------------------------
+export const loft = function (poly, n, alpha) {
+  const newpoly = insetN(poly, n, alpha, 0.0);
+  newpoly.name = `l${n === 0 ? '' : n}${poly.name}`;
+  return newpoly;
+};
+
+
+// Lace
+// ----------------------------------------------------------------------------------------------
+export const lace = function (poly) {
+  console.log(`Taking lace of ${poly.name}...`);
+  const flag = new Polyflag();
+  const centers = poly.centers();
+
+  // For each face f in the original poly
+  for (let i = 0; i < poly.faces.length; i++) {
+    const centroid = centers[i];
+    forEachCorner(poly.faces[i], (v1, v2, v3) => {
+      const t12 = midName(v1, v2);
+      const t23 = midName(v2, v3);
+      const in12 = `inner_${i}_${t12}`;
+      const in23 = `inner_${i}_${t23}`;
+
+      // for each face-corner, we make one new point:
+      const midpt = midpoint(poly.vertices[v1], poly.vertices[v2]);
+      flag.newV(in12, midpoint(midpt, centroid));
+      // and add the old corner-vertex
+      flag.newV(`v${v2}`, poly.vertices[v2]);
+
+      // triangle at vertex for each vertex in original face
+      flag.newFace(`f${i}_${v2}`, [in12, `v${v2}`, in23]);
+
+      // triangle along original edge
+      flag.newFace(`f${i}_${t12}`, [in12, `v${v1}`, `v${v2}`]);
+
+      // inner rotated face of same vertex-number as original
+      flag.newFlag(`f_in_${i}`, in12, in23);
+    });
+  }
+
+  const newpoly = flag.topoly();
+  newpoly.name = `L${poly.name}`;
+  newpoly._parent = poly;
+  newpoly._op = 'L';
+  newpoly._opArgs = [];
+  return newpoly;
+};
+
+
+// Join - Lace
+// ----------------------------------------------------------------------------------------------
+export const joinlace = function (poly) {
+  console.log(`Taking joinlace of ${poly.name}...`);
+  const flag = new Polyflag();
+  const centers = poly.centers();
+
+  // For each face f in the original poly
+  for (let i = 0; i < poly.faces.length; i++) {
+    const centroid = centers[i];
+    forEachCorner(poly.faces[i], (v1, v2, v3) => {
+      const t12 = midName(v1, v2);
+      const t23 = midName(v2, v3);
+      const in12 = `inner_${i}_${t12}`;
+      const in23 = `inner_${i}_${t23}`;
+
+      // for each face-corner, we make one new point:
+      const midpt = midpoint(poly.vertices[v1], poly.vertices[v2]);
+      flag.newV(in12, midpoint(midpt, centroid));
+      // and add the old corner-vertex
+      flag.newV(`v${v2}`, poly.vertices[v2]);
+
+      // triangle at vertex for each vertex in original face
+      flag.newFace(`f${i}_${v2}`, [in12, `v${v2}`, in23]);
+
+      // half of quad joining adjacent faces across original edge (v1, v2)
+      flag.newChain(`fj${t12}`, [`v${v2}`, in12, `v${v1}`]);
+
+      // inner rotated face of same vertex-number as original
+      flag.newFlag(`f_in_${i}`, in12, in23);
+    });
+  }
+
+  const newpoly = flag.topoly();
+  newpoly.name = `I${poly.name}`;
+  newpoly._parent = poly;
+  newpoly._op = 'I';
+  newpoly._opArgs = [];
+  return newpoly;
+};
+
+
+// Stake
+// ----------------------------------------------------------------------------------------------
+export const stake = function (poly) {
+  console.log(`Taking stake of ${poly.name}...`);
+  const flag = new Polyflag();
+  const centers = poly.centers();
+
+  // For each face f in the original poly
+  for (let i = 0; i < poly.faces.length; i++) {
+    const centroid = centers[i];
+    // face centroid is a new point
+    flag.newV(`center${i}`, centroid);
+
+    forEachCorner(poly.faces[i], (v1, v2, v3) => {
+      const t12 = midName(v1, v2);
+      const t23 = midName(v2, v3);
+      const in12 = `inner_${i}_${t12}`;
+      const in23 = `inner_${i}_${t23}`;
+
+      // for each face-corner, we make one new point:
+      const midpt = midpoint(poly.vertices[v1], poly.vertices[v2]);
+      flag.newV(in12, midpoint(midpt, centroid));
+      // and add the old corner-vertex
+      flag.newV(`v${v2}`, poly.vertices[v2]);
+
+      // quad around corner v2 connected to face center
+      flag.newFace(`f${i}_${v2}`, [in12, `v${v2}`, in23, `center${i}`]);
+
+      // triangle along original edge
+      flag.newFace(`f${i}_${t12}`, [in12, `v${v1}`, `v${v2}`]);
+    });
+  }
+
+  const newpoly = flag.topoly();
+  newpoly.name = `K${poly.name}`;
+  newpoly._parent = poly;
+  newpoly._op = 'K';
+  newpoly._opArgs = [];
+  return newpoly;
+};
+
+
+// Perspectiva 1
+// ------------------------------------------------------------------------------------------
+// an operation reverse-engineered from Perspectiva Corporum Regularium
+export const perspectiva1 = function (poly) {
+  console.log(`Taking stella of ${poly.name}...`);
+
+  const centers = poly.centers(); // calculate face centers
+  const flag = new Polyflag();
+
+  for (let i = 0; i < poly.vertices.length; i++) {
+    // each old vertex is a new vertex
+    flag.newV(`v${i}`, poly.vertices[i]);
+  }
+
+  // iterate over triplets of faces v1,v2,v3
+  for (let i = 0; i < poly.faces.length; i++) {
+    forEachCorner(poly.faces[i], (v1, v2, v3) => {
+      const v12 = `v${v1}~v${v2}`; // names for "oriented" midpoints
+      const v21 = `v${v2}~v${v1}`;
+      const v23 = `v${v2}~v${v3}`;
+
+      // on each Nface, N new points inset from edge midpoints towards center = "stellated" points
+      flag.newV(v12, midpoint(midpoint(poly.vertices[v1], poly.vertices[v2]), centers[i]));
+
+      // inset Nface made of new, stellated points
+      flag.newFlag(`in${i}`, v12, v23);
+
+      // new tri face constituting the remainder of the stellated Nface
+      flag.newFace(`f${i}v${v2}`, [v23, v12, `v${v2}`]);
+
+      // one of the two new triangles replacing old edge between v1->v2
+      flag.newFace(`f${v12}`, [`v${v1}`, v21, v12]);
+    });
+  }
+
+  const newpoly = flag.topoly();
+  newpoly.name = `P${poly.name}`;
+  newpoly._parent = poly;
+  newpoly._op = 'P';
+  newpoly._opArgs = [];
+  return newpoly;
+};
+
+
+// Triangulate - general polygon triangularization algorithm - defined in separate file
+// ------------------------------------------------------------------------------------------
+export { triangulate } from './triangulate.js';
+
+
+// Hollow (skeletonize)
+// ------------------------------------------------------------------------------------------
+export const hollow = function (poly, inset_dist = 0.5, thickness = 0.2) {
+  if (inset_dist === undefined) { inset_dist = 0.5; }
+  if (thickness === undefined) { thickness = 0.2; }
+
+  console.log(`Hollowing ${poly.name}...`);
+
+  const dualnormals = dual(poly).normals();
+  const normals = poly.normals();
+  const centers = poly.centers();
+
+  const flag = new Polyflag();
+  for (let i = 0; i < poly.vertices.length; i++) {
+    // each old vertex is a new vertex
+    const p = poly.vertices[i];
+    flag.newV(`v${i}`, p);
+    flag.newV(`downv${i}`, add(p, mult(-1 * thickness, dualnormals[i])));
+  }
+
+  // new inset vertex for every vert in face
+  for (let i = 0; i < poly.faces.length; i++) {
+    const f = poly.faces[i];
+    const downOffset = mult(-1 * thickness, normals[i]);
+    for (let v of f) {
+      const tw = tween(poly.vertices[v], centers[i], inset_dist);
+      flag.newV(`fin${i}v${v}`, tw);
+      flag.newV(`findown${i}v${v}`, add(tw, downOffset));
+    }
+
+    forEachEdge(f, (v1, v2) => {
+      // top rim quad
+      flag.newFace(`${i}v${v1}`, [
+        `v${v1}`,
+        `v${v2}`,
+        `fin${i}v${v2}`,
+        `fin${i}v${v1}`
+      ]);
+      // inner wall quad
+      flag.newFace(`sides${i}v${v1}`, [
+        `fin${i}v${v1}`,
+        `fin${i}v${v2}`,
+        `findown${i}v${v2}`,
+        `findown${i}v${v1}`
+      ]);
+      // bottom rim quad
+      flag.newFace(`bottom${i}v${v1}`, [
+        `downv${v2}`,
+        `downv${v1}`,
+        `findown${i}v${v1}`,
+        `findown${i}v${v2}`
+      ]);
+    });
+  }
+
+  const newpoly = flag.topoly();
+  newpoly.name = `H${poly.name}`;
+  newpoly._parent = poly;
+  newpoly._op = 'H';
+  newpoly._opArgs = [inset_dist, thickness];
+  return newpoly;
+};
+
+
+// ===================================================================================================
+// Goldberg-Coxeter Operators
+// ===================================================================================================
+
+// Triangular Subdivision Operator u(m, n)
+// ----------------------------------------------------------------------------------------------
+// General Goldberg-Coxeter u_{m,n} operator for triangular meshes (Class I, II, and III).
+// Maps each base triangle (v0, v1, v2) onto the Eisenstein triangular lattice with corners at
+// A = (0, 0), B = (m, n), C = (-n, m + n) and triangulation number T = m^2 + m*n + n^2.
+// Uses exact integer barycentric coordinates (w0 + w1 + w2 = T) to stitch lattice vertices
+// and straddling unit triangles seamlessly across shared mesh edges in O(F * T).
+export const trisub = function (poly, m = 2, n = 0) {
+  if (m === undefined || m === null) { m = 2; }
+  if (n === undefined || n === null) { n = 0; }
+  m = Math.floor(m);
+  n = Math.floor(n);
+  if (m < 0 || n < 0 || (m === 0 && n === 0)) {
+    m = 2;
+    n = 0;
+  }
+
+  console.log(`Taking trisub u(${m},${n}) of ${poly.name}...`);
+
+  // No-Op for non-triangular meshes.
+  for (let fn = 0; fn < poly.faces.length; fn++) {
+    if (poly.faces[fn].length !== 3) {
+      return poly;
+    }
+  }
+
+  const T = (m * m) + (m * n) + (n * n);
+
+  // Build directed half-edge lookup table so lattice vertices stepping across an edge
+  // of face fn can be resolved in the adjacent face across that reverse half-edge.
+  const opp = new Map();
+  for (let fn = 0; fn < poly.faces.length; fn++) {
+    const [v0, v1, v2] = poly.faces[fn];
+    opp.set(`${v0}_${v1}`, { fn, v3: v2 });
+    opp.set(`${v1}_${v2}`, { fn, v3: v0 });
+    opp.set(`${v2}_${v0}`, { fn, v3: v1 });
+  }
+
+  const uniqVs = [];
+  const vertKeyToIdx = new Map();
+
+  // Returns the unique vertex index for lattice point (i, j) on face fn, resolving
+  // edge-crossing points (where one integer barycentric weight < 0) into the adjacent face.
+  const getOrCreateVertex = (fn, i, j) => {
+    let w1 = ((m + n) * i) + (n * j);
+    let w2 = (-n * i) + (m * j);
+    let w0 = T - w1 - w2;
+    let [v0, v1, v2] = poly.faces[fn];
+
+    if (w2 < 0) {
+      const nb = opp.get(`${v1}_${v0}`);
+      fn = nb.fn;
+      const [nv0, nv1, nv2] = poly.faces[fn];
+      const weights = { [v1]: w1 + w2, [v0]: w0 + w2, [nb.v3]: -w2 };
+      w0 = weights[nv0]; w1 = weights[nv1]; w2 = weights[nv2];
+      [v0, v1, v2] = [nv0, nv1, nv2];
+    } else if (w0 < 0) {
+      const nb = opp.get(`${v2}_${v1}`);
+      fn = nb.fn;
+      const [nv0, nv1, nv2] = poly.faces[fn];
+      const weights = { [v2]: w2 + w0, [v1]: w1 + w0, [nb.v3]: -w0 };
+      w0 = weights[nv0]; w1 = weights[nv1]; w2 = weights[nv2];
+      [v0, v1, v2] = [nv0, nv1, nv2];
+    } else if (w1 < 0) {
+      const nb = opp.get(`${v0}_${v2}`);
+      fn = nb.fn;
+      const [nv0, nv1, nv2] = poly.faces[fn];
+      const weights = { [v0]: w0 + w1, [v2]: w2 + w1, [nb.v3]: -w1 };
+      w0 = weights[nv0]; w1 = weights[nv1]; w2 = weights[nv2];
+      [v0, v1, v2] = [nv0, nv1, nv2];
+    }
+
+    let key;
+    if (w0 === T) {
+      key = `v_${v0}`;
+    } else if (w1 === T) {
+      key = `v_${v1}`;
+    } else if (w2 === T) {
+      key = `v_${v2}`;
+    } else if (w2 === 0) {
+      key = v0 < v1 ? `e_${v0}_${v1}_${w1}` : `e_${v1}_${v0}_${w0}`;
+    } else if (w0 === 0) {
+      key = v1 < v2 ? `e_${v1}_${v2}_${w2}` : `e_${v2}_${v1}_${w1}`;
+    } else if (w1 === 0) {
+      key = v2 < v0 ? `e_${v2}_${v0}_${w0}` : `e_${v0}_${v2}_${w2}`;
+    } else {
+      key = `f_${fn}_${w0}_${w1}_${w2}`;
+    }
+
+    let idx = vertKeyToIdx.get(key);
+    if (idx === undefined) {
+      idx = uniqVs.length;
+      vertKeyToIdx.set(key, idx);
+      const p0 = poly.vertices[v0];
+      const p1 = poly.vertices[v1];
+      const p2 = poly.vertices[v2];
+      uniqVs.push([
+        ((w0 * p0[0]) + (w1 * p1[0]) + (w2 * p2[0])) / T,
+        ((w0 * p0[1]) + (w1 * p1[1]) + (w2 * p2[1])) / T,
+        ((w0 * p0[2]) + (w1 * p1[2]) + (w2 * p2[2])) / T
+      ]);
+    }
+    return idx;
+  };
+
+  const faces = [];
+  for (let fn = 0; fn < poly.faces.length; fn++) {
+    for (let i = -n - 1; i <= m + 1; i++) {
+      for (let j = -1; j <= m + n + 1; j++) {
+        // Upward unit lattice triangle: (i, j) -> (i + 1, j) -> (i, j + 1)
+        let B3 = ((m + n) * ((3 * i) + 1)) + (n * ((3 * j) + 1));
+        let C3 = (-n * ((3 * i) + 1)) + (m * ((3 * j) + 1));
+        let A3 = (3 * T) - B3 - C3;
+        if (A3 >= 0 && B3 >= 0 && C3 >= 0) {
+          faces.push([
+            getOrCreateVertex(fn, i, j),
+            getOrCreateVertex(fn, i + 1, j),
+            getOrCreateVertex(fn, i, j + 1)
+          ]);
+        }
+
+        // Downward unit lattice triangle: (i + 1, j) -> (i + 1, j + 1) -> (i, j + 1)
+        B3 = ((m + n) * ((3 * i) + 2)) + (n * ((3 * j) + 2));
+        C3 = (-n * ((3 * i) + 2)) + (m * ((3 * j) + 2));
+        A3 = (3 * T) - B3 - C3;
+        if (A3 > 0 && B3 > 0 && C3 > 0) {
+          faces.push([
+            getOrCreateVertex(fn, i + 1, j),
+            getOrCreateVertex(fn, i + 1, j + 1),
+            getOrCreateVertex(fn, i, j + 1)
+          ]);
+        }
+      }
+    }
+  }
+
+  const opLabel = n === 0 ? `u${m}` : `u(${m},${n})`;
+  const newpoly = new Polyhedron(uniqVs, faces, `${opLabel}${poly.name}`);
+  newpoly._parent = poly;
+  newpoly._op = 'u';
+  newpoly._opArgs = [m, n];
+  return newpoly;
+};
+
+=== END FILE: artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/topo_operators.js ===
+
+=== FILE: artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/toposort.js | 2287 bytes | SHA-256 58ddf864217a519f29c10ba993ae937ab9cd81780137de2bbd987c36064b4f9c ===
+// Polyhédronisme
+// ================================================================================================
+//
+// A toy for constructing and manipulating polyhedra.
+//
+// Copyright 2026, Anselm Levskaya
+// Released under the MIT License
+//
+
+/* eslint-disable camelcase */
+/* eslint-disable standard/array-bracket-even-spacing */
+/* eslint-disable no-multi-spaces */
+
+import { __range__ } from './geo.js';
+
+// Single-shot class for performing Kahn's algorithm to topologically sort nodes in a DAG.
+export class TopoSorter {
+  // constructor of initially empty directed graph
+  constructor (num_nodes) {
+    // graph
+    this.fwdgraph = __range__(0, num_nodes, false).map(i => []);
+    // inverted graph
+    this.revgraph = __range__(0, num_nodes, false).map(i => []);
+    this.num_nodes = num_nodes;
+    this.num_edges = 0;
+  }
+
+  addEdge (n, m) {
+    this.fwdgraph[n].push(m);
+    this.revgraph[m].push(n);
+    this.num_edges++;
+  }
+
+  removeEdge (n, m) {
+    const idxm = this.fwdgraph[n].indexOf(m);
+    const idxn = this.revgraph[m].indexOf(n);
+    if (idxm > -1 && idxn > -1) {
+      this.fwdgraph[n].splice(idxm, 1);
+      this.revgraph[m].splice(idxn, 1);
+      this.num_edges--;
+    } else {
+      throw new Error('Malformed graph.');
+    }
+  }
+
+  // Get topologically sorted nodes, destructively!
+  sort () {
+    let sorted_list = [];
+    let unconstrained_set = [];
+    // Initialize unconstrained_set to nodes without inbound edges.
+    for (let i = 0; i < this.num_nodes; i++) {
+      if (this.revgraph[i].length === 0) {
+        unconstrained_set.push(i);
+      }
+    }
+    // Iterative topological sort.
+    while (unconstrained_set.length > 0) {
+      let n = unconstrained_set.shift();
+      sorted_list.push(n);
+      for (let m of this.fwdgraph[n].slice()) { // must work with a copy of data
+        this.removeEdge(n, m);
+        if (this.revgraph[m].length === 0) {
+          unconstrained_set.push(m);
+        }
+      }
+    }
+    // Check for cycles
+    for (let i = 0; i < this.num_nodes; i++) {
+      if (this.fwdgraph[i].length !== 0 || this.revgraph[i].length !== 0) {
+        throw new Error('Topological sort failed, a cycle was detected' +
+                        ' due to self-intersecting geometry.');
+      }
+    }
+    return sorted_list;
+  }
+};
+
+=== END FILE: artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/toposort.js ===
+
+=== FILE: artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/triangulate.d.ts | 147 bytes | SHA-256 316bb5f3d69381b5d41966c42faa5ed73a198f987f4b58a94f1dd94d498320da ===
+export function earClipTriangulate(vertices: number[][]): number[][];
+export function triangulate(polyhedron: unknown, colors?: boolean): unknown;
+
+=== END FILE: artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/triangulate.d.ts ===
+
+=== FILE: artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/triangulate.js | 5189 bytes | SHA-256 ebc559e317ea5dc9e77b7ca4555f81288ced3c025f71599d92e6202b40091a59 ===
+// Polyhédronisme
+// ===================================================================================================
+//
+// A toy for constructing and manipulating polyhedra and other meshes
+//
+// Copyright 2026, Anselm Levskaya
+// Released under the MIT License
+//
+
+// Polyhedra Triangulation
+// ===================================================================================================
+//
+// Routines for transforming N-face meshes into triangular meshes (via O'Rourke's 2D ear-clipping
+// algorithm), necessary for exporting STL or VRML for 3D printing.
+//
+
+import { copyVecArray, project2dface } from './geo.js';
+import { Polyhedron } from './polyhedron.js';
+
+const xor = (x, y) => Boolean(x) !== Boolean(y);
+
+// Signed twice-area of triangle (va, vb, vc)
+const area2 = (va, vb, vc) =>
+  ((vb[0] - va[0]) * (vc[1] - va[1])) - ((vc[0] - va[0]) * (vb[1] - va[1]));
+
+const isLeft = (va, vb, vc) => area2(va, vb, vc) > 0;
+const isLeftOn = (va, vb, vc) => area2(va, vb, vc) >= 0;
+const isCollinear = (va, vb, vc) => area2(va, vb, vc) === 0;
+
+// Proper intersection of segments (va, vb) and (vc, vd)
+const intersectProp = function (va, vb, vc, vd) {
+  if (isCollinear(va, vb, vc) || isCollinear(va, vb, vd) ||
+      isCollinear(vc, vd, va) || isCollinear(vc, vd, vb)) {
+    return false;
+  }
+  return xor(isLeft(va, vb, vc), isLeft(va, vb, vd)) &&
+         xor(isLeft(vc, vd, va), isLeft(vc, vd, vb));
+};
+
+// Ear-clipping triangulation of a 2D polygon.
+// Takes an array of 2D coordinates in face ordering and returns an array of
+// local vertex index triplets [i, j, k] preserving the polygon's winding order.
+export const earClipTriangulate = function (verts) {
+  const MAX_ITERS = 999;
+  const tris = [];
+  const ear = [];
+  let facelen = verts.length;
+
+  const inCone = function (a, b) {
+    const a1 = (a + 1) % facelen;
+    const a0 = (a - 1 + facelen) % facelen;
+    if (isLeftOn(verts[a], verts[a1], verts[a0])) {
+      return isLeft(verts[a], verts[b], verts[a0]) && isLeft(verts[b], verts[a], verts[a1]);
+    }
+    return !(isLeftOn(verts[a], verts[b], verts[a1]) && isLeftOn(verts[b], verts[a], verts[a0]));
+  };
+
+  const diagonalie = function (a, b) {
+    for (let c = 0; c < facelen; c++) {
+      const c1 = (c + 1) % facelen;
+      if ((c !== a) && (c1 !== a) && (c !== b) && (c1 !== b) &&
+          intersectProp(verts[a], verts[b], verts[c], verts[c1])) {
+        return false;
+      }
+    }
+    return true;
+  };
+
+  const isDiagonal = (a, b) => inCone(a, b) && inCone(b, a) && diagonalie(a, b);
+
+  verts = verts.slice();
+  for (let v1 = 0; v1 < facelen; v1++) {
+    const v2 = (v1 + 1) % facelen;
+    const v0 = (v1 - 1 + facelen) % facelen;
+    ear[v1] = isDiagonal(v0, v2);
+  }
+
+  const origIdx = Array.from({ length: facelen }, (_, i) => i);
+  let n = facelen;
+  let outerLimit = MAX_ITERS;
+  let head = 0;
+
+  while (outerLimit > 0 && n > 3) {
+    outerLimit -= 1;
+    let v2 = head;
+    let innerLimit = MAX_ITERS;
+    while (true) {
+      innerLimit -= 1;
+      let clipped = false;
+      if (ear[v2]) {
+        let v3 = (v2 + 1) % facelen;
+        let v4 = (v3 + 1) % facelen;
+        let v1 = (v2 - 1 + facelen) % facelen;
+        let v0 = (v1 - 1 + facelen) % facelen;
+        tris.push([origIdx[v1], origIdx[v2], origIdx[v3]]);
+
+        // Remove clipped ear vertex v2 from polygon ring
+        verts.splice(v2, 1);
+        origIdx.splice(v2, 1);
+        ear.splice(v2, 1);
+        if (v0 > v2) v0 -= 1;
+        if (v1 > v2) v1 -= 1;
+        if (v3 > v2) v3 -= 1;
+        if (v4 > v2) v4 -= 1;
+        facelen--;
+        n--;
+
+        // Update ear status of neighboring vertices in the reduced polygon
+        ear[v1] = isDiagonal(v0, v3);
+        ear[v3] = isDiagonal(v1, v4);
+        head = v3;
+        clipped = true;
+      }
+      v2 = (v2 + 1) % facelen;
+      if (innerLimit <= 0 || clipped || v2 === head) break;
+    }
+  }
+
+  // Emit final remaining triangle (or fallback fan if ear-clipping hit limiter on degenerate face)
+  for (let k = 1; k < origIdx.length - 1; k++) {
+    tris.push([origIdx[0], origIdx[k], origIdx[k + 1]]);
+  }
+
+  return tris;
+};
+
+// Driver routine: projects each 3D face to 2D, ear-clips into triangles,
+// and builds a new Polyhedron preserving original face colors.
+export const triangulate = function (poly, colors = false) {
+  console.log(`Triangulating faces of ${poly.name}...`);
+
+  const newpoly = new Polyhedron();
+  newpoly.vertices = copyVecArray(poly.vertices);
+  newpoly.face_classes = [];
+  const copyColors = Boolean(colors && poly.face_classes);
+
+  for (let i = 0; i < poly.faces.length; i++) {
+    const f = poly.faces[i];
+    if (f.length > 3) {
+      const face2d = project2dface(f.map(v => poly.vertices[v]));
+      const tris = earClipTriangulate(face2d);
+      for (let j = 0; j < tris.length; j++) {
+        const tri = tris[j];
+        newpoly.faces.push([f[tri[0]], f[tri[1]], f[tri[2]]]);
+        if (copyColors) newpoly.face_classes.push(poly.face_classes[i]);
+      }
+    } else {
+      newpoly.faces.push([f[0], f[1], f[2]]);
+      if (copyColors) newpoly.face_classes.push(poly.face_classes[i]);
+    }
+  }
+  newpoly.name = poly.name; // don't change the name for export
+  return newpoly;
+};
+
+=== END FILE: artifacts/awl-suite/src/pages/surface-editor/vendor/polyhedronisme/triangulate.js ===
+
+=== END OF PART 11 OF 12 ===

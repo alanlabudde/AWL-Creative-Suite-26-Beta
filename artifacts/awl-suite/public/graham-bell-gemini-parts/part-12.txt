@@ -1,0 +1,932 @@
+GRAHAM BELL — GEMINI SOURCE PART
+Part 12 of 12 — Shared app imports
+Snapshot date: 2026-11-30
+This part contains complete source files only; source files are not cut in the middle.
+Upload/attach this plain-text file to Gemini; it is not a ZIP archive.
+Files: 6
+
+=== FILE MANIFEST ===
+TEXT | 3848 bytes | SHA-256 60d5246653c714fc12a67743ee5951331ecd2548cdaef9a599922bcb14da26db | artifacts/awl-suite/src/components/ui/dialog.tsx
+TEXT | 641 bytes | SHA-256 be0e832cfa952ec278048449954d7243ca4af352622bc477c7a90a6ae80634c3 | artifacts/awl-suite/src/lib/analytics.ts
+TEXT | 524 bytes | SHA-256 7446f9748509c68b7b5b21ed4cbdb7c7f23a3fe6458890d90fa52779f25f59c1 | artifacts/awl-suite/src/lib/insiderAccess.ts
+TEXT | 6058 bytes | SHA-256 d98c7108b89fe40710cf146e0ec1db1ac405bc6765c66a21258d77c6cb709bfb | artifacts/awl-suite/src/lib/saveWithWatermark.ts
+TEXT | 1892 bytes | SHA-256 1c173f7157904ca666e9b80e1fcb4910b8e82b58fd0ee1a5c0aa4d667d4aa7c1 | artifacts/awl-suite/src/lib/utils.ts
+TEXT | 15268 bytes | SHA-256 6d28880d3c12ec16fcedc22879a23b6a2bf7c60d688ee09012a48c40ee3baf10 | artifacts/awl-suite/src/space-filling-solids.ts
+
+=== FULL FILE CONTENTS ===
+
+=== FILE: artifacts/awl-suite/src/components/ui/dialog.tsx | 3848 bytes | SHA-256 60d5246653c714fc12a67743ee5951331ecd2548cdaef9a599922bcb14da26db ===
+"use client"
+
+import * as React from "react"
+import * as DialogPrimitive from "@radix-ui/react-dialog"
+import { X } from "lucide-react"
+
+import { cn } from "@/lib/utils"
+
+const Dialog = DialogPrimitive.Root
+
+const DialogTrigger = DialogPrimitive.Trigger
+
+const DialogPortal = DialogPrimitive.Portal
+
+const DialogClose = DialogPrimitive.Close
+
+const DialogOverlay = React.forwardRef<
+  React.ElementRef<typeof DialogPrimitive.Overlay>,
+  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Overlay>
+>(({ className, ...props }, ref) => (
+  <DialogPrimitive.Overlay
+    ref={ref}
+    className={cn(
+      "fixed inset-0 z-50 bg-black/80 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
+      className
+    )}
+    {...props}
+  />
+))
+DialogOverlay.displayName = DialogPrimitive.Overlay.displayName
+
+const DialogContent = React.forwardRef<
+  React.ElementRef<typeof DialogPrimitive.Content>,
+  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content>
+>(({ className, children, ...props }, ref) => (
+  <DialogPortal>
+    <DialogOverlay />
+    <DialogPrimitive.Content
+      ref={ref}
+      className={cn(
+        "fixed left-[50%] top-[50%] z-50 grid w-full max-w-lg translate-x-[-50%] translate-y-[-50%] gap-4 border bg-background p-6 shadow-lg duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[state=closed]:slide-out-to-left-1/2 data-[state=closed]:slide-out-to-top-[48%] data-[state=open]:slide-in-from-left-1/2 data-[state=open]:slide-in-from-top-[48%] sm:rounded-lg",
+        className
+      )}
+      {...props}
+    >
+      {children}
+      <DialogPrimitive.Close className="absolute right-4 top-4 rounded-sm opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none data-[state=open]:bg-accent data-[state=open]:text-muted-foreground">
+        <X className="h-4 w-4" />
+        <span className="sr-only">Close</span>
+      </DialogPrimitive.Close>
+    </DialogPrimitive.Content>
+  </DialogPortal>
+))
+DialogContent.displayName = DialogPrimitive.Content.displayName
+
+const DialogHeader = ({
+  className,
+  ...props
+}: React.HTMLAttributes<HTMLDivElement>) => (
+  <div
+    className={cn(
+      "flex flex-col space-y-1.5 text-center sm:text-left",
+      className
+    )}
+    {...props}
+  />
+)
+DialogHeader.displayName = "DialogHeader"
+
+const DialogFooter = ({
+  className,
+  ...props
+}: React.HTMLAttributes<HTMLDivElement>) => (
+  <div
+    className={cn(
+      "flex flex-col-reverse sm:flex-row sm:justify-end sm:space-x-2",
+      className
+    )}
+    {...props}
+  />
+)
+DialogFooter.displayName = "DialogFooter"
+
+const DialogTitle = React.forwardRef<
+  React.ElementRef<typeof DialogPrimitive.Title>,
+  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Title>
+>(({ className, ...props }, ref) => (
+  <DialogPrimitive.Title
+    ref={ref}
+    className={cn(
+      "text-lg font-semibold leading-none tracking-tight",
+      className
+    )}
+    {...props}
+  />
+))
+DialogTitle.displayName = DialogPrimitive.Title.displayName
+
+const DialogDescription = React.forwardRef<
+  React.ElementRef<typeof DialogPrimitive.Description>,
+  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Description>
+>(({ className, ...props }, ref) => (
+  <DialogPrimitive.Description
+    ref={ref}
+    className={cn("text-sm text-muted-foreground", className)}
+    {...props}
+  />
+))
+DialogDescription.displayName = DialogPrimitive.Description.displayName
+
+export {
+  Dialog,
+  DialogPortal,
+  DialogOverlay,
+  DialogClose,
+  DialogTrigger,
+  DialogContent,
+  DialogHeader,
+  DialogFooter,
+  DialogTitle,
+  DialogDescription,
+}
+
+=== END FILE: artifacts/awl-suite/src/components/ui/dialog.tsx ===
+
+=== FILE: artifacts/awl-suite/src/lib/analytics.ts | 641 bytes | SHA-256 be0e832cfa952ec278048449954d7243ca4af352622bc477c7a90a6ae80634c3 ===
+type AnalyticsData = Record<string, string | number | boolean>;
+
+declare global {
+  interface Window {
+    umami?: {
+      track(name: string, data?: AnalyticsData): void;
+    };
+  }
+}
+
+/**
+ * Send a meaningful product event when Replit's injected analytics tracker is
+ * available. Analytics must never affect the application if it is disabled,
+ * still loading, or unavailable during local development.
+ */
+export function trackEvent(name: string, data?: AnalyticsData): void {
+  if (typeof window === "undefined") return;
+
+  try {
+    window.umami?.track(name, data);
+  } catch {
+    // Analytics failures must never break the app.
+  }
+}
+
+=== END FILE: artifacts/awl-suite/src/lib/analytics.ts ===
+
+=== FILE: artifacts/awl-suite/src/lib/insiderAccess.ts | 524 bytes | SHA-256 7446f9748509c68b7b5b21ed4cbdb7c7f23a3fe6458890d90fa52779f25f59c1 ===
+/** Browser-local unlock shared by the homepage, live views and image exports. */
+export const INSIDER_KEY = "awl_insider";
+export const INSIDER_CHANGE_EVENT = "awl-insider-change";
+
+export function insiderUnlocked(): boolean {
+  try { return localStorage.getItem(INSIDER_KEY) === "1"; } catch { return false; }
+}
+
+export function rememberInsiderUnlock(): void {
+  try { localStorage.setItem(INSIDER_KEY, "1"); } catch { /* Storage unavailable: remain locked. */ }
+  window.dispatchEvent(new Event(INSIDER_CHANGE_EVENT));
+}
+
+=== END FILE: artifacts/awl-suite/src/lib/insiderAccess.ts ===
+
+=== FILE: artifacts/awl-suite/src/lib/saveWithWatermark.ts | 6058 bytes | SHA-256 d98c7108b89fe40710cf146e0ec1db1ac405bc6765c66a21258d77c6cb709bfb ===
+/**
+ * AWL Creative Suite — shared image-save utility
+ *
+ * drawWatermark  — stamps the signature onto a 2D context (lower-right)
+ * saveCanvasAs   — copies canvas → watermark → share/download (2D canvas apps)
+ * shareBlobAsJpeg — just share/download a pre-built blob (WebGL apps like App 36)
+ *
+ * Insider status is read directly from localStorage so callers don't need to
+ * import useInsider or pass any extra argument.
+ */
+
+import { trackEvent } from "@/lib/analytics";
+import { insiderUnlocked } from "./insiderAccess";
+
+const WATERMARK_TXT = "AWL Creative Suite / Alan LaBudde '26";
+
+export type SaveOutcome =
+  | 'shared'
+  | 'cancelled'
+  | 'share-failed'
+  | 'share-unavailable'
+  | 'downloaded'
+  | 'failed';
+
+export interface SaveResult {
+  outcome: SaveOutcome;
+  file?: File;
+}
+
+export interface SaveOptions {
+  /** On iOS, never start an anchor download if file sharing is unavailable or fails. */
+  iosShareOnly?: boolean;
+}
+
+function isIOSDevice(): boolean {
+  const userAgent = navigator.userAgent || '';
+  return /iPad|iPhone|iPod/i.test(userAgent) ||
+    (/Macintosh/i.test(userAgent) && navigator.maxTouchPoints > 1);
+}
+
+function isShareCancellation(error: unknown): boolean {
+  return Boolean(error && typeof error === 'object' &&
+    'name' in error && (error as { name?: string }).name === 'AbortError');
+}
+
+function shareErrorOutcome(error: unknown): SaveOutcome {
+  if (isShareCancellation(error)) return 'cancelled';
+  if (error && typeof error === 'object' && 'name' in error) {
+    const name = (error as { name?: string }).name;
+    if (name === 'NotSupportedError' || name === 'TypeError') return 'share-unavailable';
+  }
+  return 'share-failed';
+}
+
+/**
+ * Invoke this directly from a user gesture when retrying a prepared file.
+ * navigator.share is called synchronously before this function returns its promise.
+ */
+export function sharePreparedFile(file: File, title: string): Promise<SaveResult> {
+  if (!navigator.share) return Promise.resolve({ outcome: 'share-unavailable', file });
+  try {
+    if (navigator.canShare && !navigator.canShare({ files: [file] })) {
+      return Promise.resolve({ outcome: 'share-unavailable', file });
+    }
+  } catch {
+    return Promise.resolve({ outcome: 'share-unavailable', file });
+  }
+  try {
+    const sharePromise = navigator.share({ files: [file], title });
+    return sharePromise.then<SaveResult>(() => {
+      trackEvent('artwork_exported', { format: file.type, delivery: 'share' });
+      return { outcome: 'shared', file };
+    }).catch((error: unknown): SaveResult => ({ outcome: shareErrorOutcome(error), file }));
+  } catch (error) {
+    return Promise.resolve({ outcome: shareErrorOutcome(error), file });
+  }
+}
+
+/** Draw the AWL signature watermark — lower-right corner, semi-transparent. */
+export function drawWatermark(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+): void {
+  const margin   = Math.max(10, Math.floor(width * 0.015));
+  const fontSize = Math.max(14, Math.floor(width * 0.02));
+  ctx.save();
+  ctx.font         = `${fontSize}px Inter, Arial, sans-serif`;
+  ctx.textAlign    = 'right';
+  ctx.textBaseline = 'bottom';
+  ctx.shadowColor   = 'rgba(0,0,0,0.85)';
+  ctx.shadowBlur    = 10;
+  ctx.shadowOffsetX = 1;
+  ctx.shadowOffsetY = 1;
+  ctx.fillStyle = 'rgba(255,255,255,0.60)';
+  ctx.fillText(WATERMARK_TXT, width - margin, height - margin);
+  ctx.restore();
+}
+
+/**
+ * Copy any 2D or WebGL canvas to an offscreen canvas, stamp watermark
+ * (unless insider), encode as JPEG or PNG, then Web Share → download fallback.
+ * Opted-in iOS callers can disable the download fallback. The visible canvas is never mutated.
+ */
+export async function saveCanvasAs(
+  sourceCanvas: HTMLCanvasElement,
+  title: string,
+  filename: string,
+  mimeType: 'image/jpeg' | 'image/png' = 'image/jpeg',
+  quality = 0.95,
+  options: SaveOptions = {},
+): Promise<SaveResult> {
+  const out = document.createElement('canvas');
+  out.width  = sourceCanvas.width;
+  out.height = sourceCanvas.height;
+  const ctx = out.getContext('2d')!;
+  ctx.drawImage(sourceCanvas, 0, 0);
+  if (!insiderUnlocked()) drawWatermark(ctx, out.width, out.height);
+
+  const blob = await new Promise<Blob | null>(res =>
+    out.toBlob(res, mimeType, mimeType === 'image/jpeg' ? quality : undefined),
+  );
+  if (!blob) return { outcome: 'failed' };
+  return _shareOrDownload(blob, mimeType, title, filename, options);
+}
+
+/**
+ * For WebGL apps (e.g. App 36) that build their own blob via gl.readPixels:
+ * just handle the share / download step.
+ */
+export async function shareBlobAsJpeg(
+  blob: Blob,
+  title: string,
+  filename: string,
+): Promise<void> {
+  await _shareOrDownload(blob, 'image/jpeg', title, filename);
+}
+
+/** Share a prepared JPEG and let iOS callers retain the image for a retry without starting a download. */
+export async function shareBlobAsJpegWithResult(
+  blob: Blob,
+  title: string,
+  filename: string,
+  options: SaveOptions = {},
+): Promise<SaveResult> {
+  return _shareOrDownload(blob, 'image/jpeg', title, filename, options);
+}
+
+async function _shareOrDownload(
+  blob: Blob,
+  mimeType: string,
+  title: string,
+  filename: string,
+  options: SaveOptions = {},
+): Promise<SaveResult> {
+  const file = new File([blob], filename, { type: mimeType });
+  const protectIOS = options.iosShareOnly === true && isIOSDevice();
+  if (protectIOS) {
+    const result = await sharePreparedFile(file, title);
+    return result.outcome === 'shared'
+      ? result
+      : { ...result, file };
+  }
+
+  if (navigator.canShare?.({ files: [file] })) {
+    const result = await sharePreparedFile(file, title);
+    if (result.outcome === 'shared') return result;
+    // Preserve legacy behavior for all non-opted-in callers, including cancellation.
+  }
+  const url = URL.createObjectURL(file);
+  const a   = document.createElement('a');
+  a.href = url; a.download = filename; a.click();
+  trackEvent('artwork_exported', { format: mimeType, delivery: 'download' });
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+  return { outcome: 'downloaded' };
+}
+
+=== END FILE: artifacts/awl-suite/src/lib/saveWithWatermark.ts ===
+
+=== FILE: artifacts/awl-suite/src/lib/utils.ts | 1892 bytes | SHA-256 1c173f7157904ca666e9b80e1fcb4910b8e82b58fd0ee1a5c0aa4d667d4aa7c1 ===
+import { clsx, type ClassValue } from "clsx"
+import { twMerge } from "tailwind-merge"
+
+export function cn(...inputs: ClassValue[]) {
+  return twMerge(clsx(inputs))
+}
+
+/**
+ * Clears ALL heavy cache data from the AWL Creative Suite apps
+ * This targets ALL apps that store significant data in localStorage
+ */
+export function clearHeavyCache(): { keysCleared: number; bytesFreed: number } {
+  let keysCleared = 0;
+  let bytesFreed = 0;
+  
+  // Prefixes to match for ALL apps that store data
+  const ALL_PREFIXES = [
+    // App-16 (Substitute Teacher)
+    "substitute_teacher_",
+    // App-11 (Truchet Custom variants)
+    "custom2_", "custom3_", "custom4!!!_",
+    // App-8 (Truchet)
+    "truchet-",
+    // App-5
+    "app5-",
+    // App-12 (Heat Advisory)
+    "app12-",
+    // Raindrop Generator
+    "raindrop-", "raindrop_",
+  ];
+  
+  // Collect all keys first (can't modify localStorage while iterating)
+  const keysToRemove: string[] = [];
+  
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i);
+    if (!key) continue;
+    
+    // Check if key matches any of our prefixes
+    const shouldRemove = ALL_PREFIXES.some(prefix => key.startsWith(prefix));
+    if (shouldRemove) {
+      keysToRemove.push(key);
+    }
+  }
+  
+  // Calculate bytes and remove keys
+  keysToRemove.forEach(key => {
+    const value = localStorage.getItem(key);
+    if (value) {
+      // Approximate byte calculation (UTF-16 = 2 bytes per char + key length)
+      bytesFreed += (value.length + key.length) * 2;
+    }
+    localStorage.removeItem(key);
+    keysCleared++;
+  });
+  
+  return { keysCleared, bytesFreed };
+}
+
+/**
+ * Format bytes to human-readable string
+ */
+export function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+=== END FILE: artifacts/awl-suite/src/lib/utils.ts ===
+
+=== FILE: artifacts/awl-suite/src/space-filling-solids.ts | 15268 bytes | SHA-256 6d28880d3c12ec16fcedc22879a23b6a2bf7c60d688ee09012a48c40ee3baf10 ===
+/**
+ * Exact space-filling solid definitions.
+ *
+ * This module intentionally has no dependency on the SCD biprism geometry.
+ * Each future solid can register its own cell, lattice basis, and validation
+ * rules without changing the renderer.
+ */
+
+export type SolidPoint3 = {
+  x: number;
+  y: number;
+  z: number;
+};
+
+export type LatticeIndex = [number, number, number];
+
+export type SpaceFillingSolidId = 'rhombic-dodecahedron';
+
+export type SolidFace = {
+  id: string;
+  vertices: number[];
+};
+
+export type SolidEdge = {
+  a: number;
+  b: number;
+};
+
+export type SpaceFillingSolidDefinition = {
+  id: SpaceFillingSolidId;
+  name: string;
+  latticeName: string;
+  vertices: SolidPoint3[];
+  faces: SolidFace[];
+  edges: SolidEdge[];
+  latticeBasis: [SolidPoint3, SolidPoint3, SolidPoint3];
+};
+
+export type SpaceFillingCell = {
+  id: string;
+  latticeIndex: LatticeIndex;
+  center: SolidPoint3;
+  vertices: SolidPoint3[];
+  faces: SolidFace[];
+  edges: SolidEdge[];
+  growthLayer: number;
+};
+
+export type SpaceFillingLatticeSite = {
+  id: string;
+  latticeIndex: LatticeIndex;
+  center: SolidPoint3;
+  growthLayer: number;
+};
+
+export type SpaceFillingLatticeLink = {
+  id: string;
+  siteAId: string;
+  siteBId: string;
+  a: SolidPoint3;
+  b: SolidPoint3;
+  midpoint: SolidPoint3;
+  direction: LatticeIndex;
+  sourceFaceId: string;
+  targetFaceId: string;
+};
+
+export type SolidBounds = {
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+  minZ: number;
+  maxZ: number;
+};
+
+export type SpaceFillingScene = {
+  definition: SpaceFillingSolidDefinition;
+  cells: SpaceFillingCell[];
+  sites: SpaceFillingLatticeSite[];
+  links: SpaceFillingLatticeLink[];
+  bounds: SolidBounds;
+  radius: number;
+  growthLayers: number;
+};
+
+export type SpaceFillingValidation = {
+  ok: boolean;
+  issues: string[];
+  metrics: {
+    vertexCount: number;
+    faceCount: number;
+    edgeCount: number;
+    edgeLength: number;
+    latticeNeighborDistance: number;
+    faceSharingError: number;
+  };
+};
+
+const EPSILON = 1e-8;
+
+function subtract(a: SolidPoint3, b: SolidPoint3): SolidPoint3 {
+  return { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z };
+}
+
+function add(a: SolidPoint3, b: SolidPoint3): SolidPoint3 {
+  return { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z };
+}
+
+function scale(point: SolidPoint3, amount: number): SolidPoint3 {
+  return { x: point.x * amount, y: point.y * amount, z: point.z * amount };
+}
+
+function dot(a: SolidPoint3, b: SolidPoint3) {
+  return a.x * b.x + a.y * b.y + a.z * b.z;
+}
+
+function cross(a: SolidPoint3, b: SolidPoint3): SolidPoint3 {
+  return {
+    x: a.y * b.z - a.z * b.y,
+    y: a.z * b.x - a.x * b.z,
+    z: a.x * b.y - a.y * b.x,
+  };
+}
+
+function length(point: SolidPoint3) {
+  return Math.hypot(point.x, point.y, point.z);
+}
+
+function distance(a: SolidPoint3, b: SolidPoint3) {
+  return length(subtract(a, b));
+}
+
+function average(points: SolidPoint3[]): SolidPoint3 {
+  if (points.length === 0) return { x: 0, y: 0, z: 0 };
+  return scale(
+    points.reduce((sum, point) => add(sum, point), { x: 0, y: 0, z: 0 }),
+    1 / points.length,
+  );
+}
+
+function faceNormal(face: SolidFace, vertices: SolidPoint3[]): SolidPoint3 {
+  const [first, second, third] = face.vertices.map(index => vertices[index]);
+  return cross(subtract(second, first), subtract(third, first));
+}
+
+function faceCenter(face: SolidFace, vertices: SolidPoint3[]): SolidPoint3 {
+  return average(face.vertices.map(index => vertices[index]));
+}
+
+function orientOutward(face: SolidFace, vertices: SolidPoint3[]): SolidFace {
+  const normal = faceNormal(face, vertices);
+  const center = faceCenter(face, vertices);
+  return dot(normal, center) < 0
+    ? { ...face, vertices: [...face.vertices].reverse() }
+    : face;
+}
+
+function makeEdges(faces: SolidFace[]): SolidEdge[] {
+  const edges = new Map<string, SolidEdge>();
+  faces.forEach(face => {
+    face.vertices.forEach((a, index) => {
+      const b = face.vertices[(index + 1) % face.vertices.length];
+      const low = Math.min(a, b);
+      const high = Math.max(a, b);
+      const key = `${low}:${high}`;
+      if (!edges.has(key)) edges.set(key, { a: low, b: high });
+    });
+  });
+  return Array.from(edges.values());
+}
+
+function sortFaceVertices(
+  indexes: number[],
+  vertices: SolidPoint3[],
+  normal: SolidPoint3,
+): number[] {
+  const center = average(indexes.map(index => vertices[index]));
+  const unitNormal = scale(normal, 1 / Math.max(EPSILON, length(normal)));
+  const reference = Math.abs(unitNormal.z) < 0.9
+    ? { x: 0, y: 0, z: 1 }
+    : { x: 1, y: 0, z: 0 };
+  const axisA = cross(unitNormal, reference);
+  const axisB = cross(unitNormal, axisA);
+  return [...indexes].sort((first, second) => {
+    const a = subtract(vertices[first], center);
+    const b = subtract(vertices[second], center);
+    const angleA = Math.atan2(dot(a, axisB), dot(a, axisA));
+    const angleB = Math.atan2(dot(b, axisB), dot(b, axisA));
+    return angleA - angleB;
+  });
+}
+
+/**
+ * The exact cell from the supplied reference:
+ * six vertices at (±2,0,0) and permutations, plus the eight (±1,±1,±1)
+ * vertices. Its twelve faces lie on ±x±y=2, ±x±z=2, and ±y±z=2.
+ */
+function createRhombicDodecahedronDefinition(): SpaceFillingSolidDefinition {
+  const vertices: SolidPoint3[] = [
+    { x: 2, y: 0, z: 0 }, { x: -2, y: 0, z: 0 },
+    { x: 0, y: 2, z: 0 }, { x: 0, y: -2, z: 0 },
+    { x: 0, y: 0, z: 2 }, { x: 0, y: 0, z: -2 },
+    { x: 1, y: 1, z: 1 }, { x: 1, y: 1, z: -1 },
+    { x: 1, y: -1, z: 1 }, { x: 1, y: -1, z: -1 },
+    { x: -1, y: 1, z: 1 }, { x: -1, y: 1, z: -1 },
+    { x: -1, y: -1, z: 1 }, { x: -1, y: -1, z: -1 },
+  ];
+
+  const coordinatePairs: Array<[number, number]> = [[0, 1], [0, 2], [1, 2]];
+  const faces: SolidFace[] = [];
+  coordinatePairs.forEach(([firstAxis, secondAxis]) => {
+    for (const firstSign of [-1, 1]) {
+      for (const secondSign of [-1, 1]) {
+        const indexes = vertices
+          .map((vertex, index) => ({
+            index,
+            value: firstSign * vertex[['x', 'y', 'z'][firstAxis] as 'x' | 'y' | 'z']
+              + secondSign * vertex[['x', 'y', 'z'][secondAxis] as 'x' | 'y' | 'z'],
+          }))
+          .filter(candidate => Math.abs(candidate.value - 2) <= EPSILON)
+          .map(candidate => candidate.index);
+        const normal: SolidPoint3 = {
+          x: firstAxis === 0 ? firstSign : secondAxis === 0 ? secondSign : 0,
+          y: firstAxis === 1 ? firstSign : secondAxis === 1 ? secondSign : 0,
+          z: firstAxis === 2 ? firstSign : secondAxis === 2 ? secondSign : 0,
+        };
+        faces.push(orientOutward({
+          id: `face-${firstAxis}${secondAxis}-${firstSign > 0 ? '+' : '-'}${secondSign > 0 ? '+' : '-'}`,
+          vertices: sortFaceVertices(indexes, vertices, normal),
+        }, vertices));
+      }
+    }
+  });
+
+  const definition: SpaceFillingSolidDefinition = {
+    id: 'rhombic-dodecahedron',
+    name: 'Rhombic dodecahedron',
+    latticeName: 'FCC Voronoi lattice',
+    vertices,
+    faces,
+    edges: makeEdges(faces),
+    latticeBasis: [
+      { x: 2, y: 2, z: 0 },
+      { x: 2, y: 0, z: 2 },
+      { x: 0, y: 2, z: 2 },
+    ],
+  };
+  return definition;
+}
+
+export const SPACE_FILLING_SOLIDS: Record<SpaceFillingSolidId, SpaceFillingSolidDefinition> = {
+  'rhombic-dodecahedron': createRhombicDodecahedronDefinition(),
+};
+
+export const RHOMBIC_DODECAHEDRON = SPACE_FILLING_SOLIDS['rhombic-dodecahedron'];
+
+function latticeCenter(index: [number, number, number]): SolidPoint3 {
+  return {
+    x: 2 * index[0],
+    y: 2 * index[1],
+    z: 2 * index[2],
+  };
+}
+
+export const FCC_NEIGHBOR_OFFSETS: LatticeIndex[] = [
+  [-1, -1, 0], [-1, 1, 0], [1, -1, 0], [1, 1, 0],
+  [-1, 0, -1], [-1, 0, 1], [1, 0, -1], [1, 0, 1],
+  [0, -1, -1], [0, -1, 1], [0, 1, -1], [0, 1, 1],
+];
+
+function latticeIndexKey(index: LatticeIndex) {
+  return `${index[0]},${index[1]},${index[2]}`;
+}
+
+function addLatticeIndex(first: LatticeIndex, second: LatticeIndex): LatticeIndex {
+  return [
+    first[0] + second[0],
+    first[1] + second[1],
+    first[2] + second[2],
+  ];
+}
+
+function subtractLatticeIndex(first: LatticeIndex, second: LatticeIndex): LatticeIndex {
+  return [
+    first[0] - second[0],
+    first[1] - second[1],
+    first[2] - second[2],
+  ];
+}
+
+function findSharedFace(
+  definition: SpaceFillingSolidDefinition,
+  centerOffset: SolidPoint3,
+): { id: string; center: SolidPoint3 } {
+  const expectedCenter = scale(centerOffset, 0.5);
+  let closestFace = definition.faces[0];
+  let closestCenter = faceCenter(closestFace, definition.vertices);
+  let closestDistance = distance(closestCenter, expectedCenter);
+  definition.faces.slice(1).forEach(face => {
+    const candidateCenter = faceCenter(face, definition.vertices);
+    const candidateDistance = distance(candidateCenter, expectedCenter);
+    if (candidateDistance < closestDistance) {
+      closestFace = face;
+      closestCenter = candidateCenter;
+      closestDistance = candidateDistance;
+    }
+  });
+  return { id: closestFace.id, center: closestCenter };
+}
+
+function getBounds(points: SolidPoint3[]): SolidBounds {
+  return points.reduce(
+    (bounds, point) => ({
+      minX: Math.min(bounds.minX, point.x),
+      maxX: Math.max(bounds.maxX, point.x),
+      minY: Math.min(bounds.minY, point.y),
+      maxY: Math.max(bounds.maxY, point.y),
+      minZ: Math.min(bounds.minZ, point.z),
+      maxZ: Math.max(bounds.maxZ, point.z),
+    }),
+    {
+      minX: Infinity,
+      maxX: -Infinity,
+      minY: Infinity,
+      maxY: -Infinity,
+      minZ: Infinity,
+      maxZ: -Infinity,
+    },
+  );
+}
+
+/**
+ * Build a finite FCC cluster by face-adjacency layers.
+ *
+ * The lattice indices are the even-parity FCC coordinates after scaling the
+ * physical centers by 1/2. Every accepted neighbor shares one rhombic face,
+ * so the returned cell order is also a deterministic construction order.
+ */
+export function createSpaceFillingScene(
+  solidId: SpaceFillingSolidId = 'rhombic-dodecahedron',
+  options: { radius?: number; layers?: number } = {},
+): SpaceFillingScene {
+  const definition = SPACE_FILLING_SOLIDS[solidId];
+  const growthLayers = Math.max(
+    0,
+    Math.min(6, Math.trunc(options.layers ?? options.radius ?? 0)),
+  );
+  const sites: SpaceFillingLatticeSite[] = [{
+    id: `${definition.id}-0-0-0`,
+    latticeIndex: [0, 0, 0],
+    center: latticeCenter([0, 0, 0]),
+    growthLayer: 0,
+  }];
+  const visited = new Set<string>([latticeIndexKey([0, 0, 0])]);
+  for (let cursor = 0; cursor < sites.length; cursor += 1) {
+    const site = sites[cursor];
+    if (site.growthLayer >= growthLayers) continue;
+    FCC_NEIGHBOR_OFFSETS.forEach(offset => {
+      const latticeIndex = addLatticeIndex(site.latticeIndex, offset);
+      const key = latticeIndexKey(latticeIndex);
+      if (visited.has(key)) return;
+      visited.add(key);
+      sites.push({
+        id: `${definition.id}-${latticeIndex[0]}-${latticeIndex[1]}-${latticeIndex[2]}`,
+        latticeIndex,
+        center: latticeCenter(latticeIndex),
+        growthLayer: site.growthLayer + 1,
+      });
+    });
+  }
+
+  const cells = sites.map(site => {
+    const center = site.center;
+    return {
+      id: site.id,
+      latticeIndex: site.latticeIndex,
+      center,
+      vertices: definition.vertices.map(vertex => add(vertex, center)),
+      faces: definition.faces,
+      edges: definition.edges,
+      growthLayer: site.growthLayer,
+    };
+  });
+
+  const siteByKey = new Map(
+    sites.map(site => [latticeIndexKey(site.latticeIndex), site]),
+  );
+  const links: SpaceFillingLatticeLink[] = [];
+  sites.forEach(site => {
+    FCC_NEIGHBOR_OFFSETS.forEach(offset => {
+      const neighborIndex = addLatticeIndex(site.latticeIndex, offset);
+      const neighbor = siteByKey.get(latticeIndexKey(neighborIndex));
+      if (!neighbor || site.id > neighbor.id) return;
+      const centerOffset = subtract(neighbor.center, site.center);
+      const sourceFace = findSharedFace(definition, centerOffset);
+      const targetFace = findSharedFace(definition, scale(centerOffset, -1));
+      links.push({
+        id: `${site.id}|${neighbor.id}`,
+        siteAId: site.id,
+        siteBId: neighbor.id,
+        a: site.center,
+        b: neighbor.center,
+        midpoint: scale(add(site.center, neighbor.center), 0.5),
+        direction: offset,
+        sourceFaceId: sourceFace.id,
+        targetFaceId: targetFace.id,
+      });
+    });
+  });
+
+  return {
+    definition,
+    cells,
+    sites,
+    links,
+    bounds: getBounds(cells.flatMap(cell => cell.vertices)),
+    radius: growthLayers,
+    growthLayers,
+  };
+}
+
+function quantizedPointKey(point: SolidPoint3) {
+  return `${Math.round(point.x * 1e7)},${Math.round(point.y * 1e7)},${Math.round(point.z * 1e7)}`;
+}
+
+export function validateSpaceFillingSolid(
+  definition: SpaceFillingSolidDefinition = RHOMBIC_DODECAHEDRON,
+): SpaceFillingValidation {
+  const issues: string[] = [];
+  const edgeLengths = definition.edges.map(edge => (
+    distance(definition.vertices[edge.a], definition.vertices[edge.b])
+  ));
+  const edgeLength = edgeLengths[0] ?? 0;
+  const faceSharingError = Math.max(
+    ...definition.latticeBasis.map(translation => {
+      const sourceFaceKeys = new Set<string>();
+      definition.faces.forEach(face => {
+        sourceFaceKeys.add(face.vertices.map(index => quantizedPointKey(definition.vertices[index])).sort().join('|'));
+      });
+      const translatedKeys = new Set<string>();
+      definition.faces.forEach(face => {
+        translatedKeys.add(face.vertices
+          .map(index => quantizedPointKey(add(definition.vertices[index], translation)))
+          .sort()
+          .join('|'));
+      });
+      let closest = Infinity;
+      sourceFaceKeys.forEach(sourceKey => {
+        translatedKeys.forEach(targetKey => {
+          if (sourceKey === targetKey) closest = 0;
+        });
+      });
+      return closest;
+    }),
+    0,
+  );
+
+  if (definition.vertices.length !== 14) issues.push(`Expected 14 vertices, found ${definition.vertices.length}.`);
+  if (definition.faces.length !== 12) issues.push(`Expected 12 faces, found ${definition.faces.length}.`);
+  if (definition.edges.length !== 24) issues.push(`Expected 24 edges, found ${definition.edges.length}.`);
+  if (edgeLengths.some(lengthValue => Math.abs(lengthValue - edgeLength) > 1e-7)) {
+    issues.push('Edges do not share one common length.');
+  }
+  definition.faces.forEach(face => {
+    if (face.vertices.length !== 4) issues.push(`${face.id} is not a rhombus boundary.`);
+    if (new Set(face.vertices).size !== face.vertices.length) issues.push(`${face.id} repeats a vertex.`);
+    const normal = faceNormal(face, definition.vertices);
+    if (length(normal) <= EPSILON) issues.push(`${face.id} is degenerate.`);
+    const first = definition.vertices[face.vertices[0]];
+    if (face.vertices.some(index => Math.abs(dot(normal, subtract(definition.vertices[index], first))) > 1e-7)) {
+      issues.push(`${face.id} is not planar.`);
+    }
+  });
+
+  return {
+    ok: issues.length === 0,
+    issues,
+    metrics: {
+      vertexCount: definition.vertices.length,
+      faceCount: definition.faces.length,
+      edgeCount: definition.edges.length,
+      edgeLength,
+      latticeNeighborDistance: length(definition.latticeBasis[0]),
+      faceSharingError,
+    },
+  };
+}
+
+export const RHOMBIC_DODECAHEDRON_VALIDATION = validateSpaceFillingSolid();
+=== END FILE: artifacts/awl-suite/src/space-filling-solids.ts ===
+
+=== END OF PART 12 OF 12 ===
