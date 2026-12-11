@@ -4,8 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "node ../../scripts/build-graham-bell-source-packets.mjs && node ../../scripts/build-ltcc-full-source-dump.mjs && vite --config vite.config.ts --host 0.0.0.0",
-    "build": "node ../../scripts/build-graham-bell-source-packets.mjs && node ../../scripts/build-ltcc-full-source-dump.mjs && vite build --config vite.config.ts",
+    "dev": "node ../../scripts/build-graham-bell-source-packets.mjs && node ../../scripts/build-ltcc-full-source-dump.mjs && node ../../scripts/build-zzfxmod-source-packets.mjs && vite --config vite.config.ts --host 0.0.0.0",
+    "build": "node ../../scripts/build-graham-bell-source-packets.mjs && node ../../scripts/build-ltcc-full-source-dump.mjs && node ../../scripts/build-zzfxmod-source-packets.mjs && vite build --config vite.config.ts",
     "serve": "vite preview --config vite.config.ts --host 0.0.0.0",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },

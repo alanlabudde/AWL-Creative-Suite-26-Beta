@@ -7,6 +7,7 @@ import { DEFAULT_HARMONIC_SETTINGS } from "@/audio/engine/soundBankStore";
 import type { StudioViewProps, SoundPatch, ZzfxClassicParams, SuiteExtension } from "./types";
 import { canShiftKeyboardOctave, keyboardFrequencyRange, PET_HIGH_PITCH_WARNING_HZ, shiftKeyboardNote } from "./keyboardPitch";
 import { keyboardRangeLabel, microtonalKeyPosition, releaseSecondsToSlider, releaseSliderToSeconds, staffNote } from "./musicStaff";
+import SourceDownloads from "../SourceDownloads";
 import "./studio.css";
 
 const classicFields: { key: keyof ZzfxClassicParams; label: string; min: number; max: number; step: number; unit?: string }[] = [
@@ -943,6 +944,7 @@ export default function StudioView(props: StudioViewProps) {
             <button type="button" className="button-quiet" data-testid="button-new-patch" disabled={!patch || !onNewPatch} onClick={() => onNewPatch?.()}><Plus size={15} /> New patch</button>
             <button type="button" className="button-quiet" data-testid="button-audition" disabled={!patch} onClick={() => patch && onAudition(patch, loopEnabled)}><Volume2 size={16} /> Audition</button>
             <button type="button" className="button-save" data-testid="button-save-patch" disabled={!patch || isSaving} onClick={() => patch && onSave(patch)}><Save size={16} /> {isSaving ? "Saving…" : "Save patch"}</button>
+            <SourceDownloads />
           </div>
         </section>
 
