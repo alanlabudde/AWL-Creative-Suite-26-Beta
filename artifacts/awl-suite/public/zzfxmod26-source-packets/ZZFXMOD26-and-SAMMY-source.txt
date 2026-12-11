@@ -1173,6 +1173,11 @@ export default App;
 === FILE: artifacts/awl-suite/src/audio/engine/dspChain.ts ===
 export interface SharedAudioBus {
   master: GainNode;
+  tremoloGain: GainNode;
+  mouthDry: GainNode;
+  mouthWet: GainNode;
+  mouthF1: BiquadFilterNode;
+  mouthF2: BiquadFilterNode;
   compressor: DynamicsCompressorNode;
   reverbInput: GainNode;
   reverbWet: GainNode;
@@ -1216,14 +1221,36 @@ export function createSharedAudioBus(context: AudioContext): SharedAudioBus {
   const analyser = context.createAnalyser();
   analyser.fftSize = 2048;
 
-  master.connect(compressor);
+  const tremoloGain = context.createGain();
+  tremoloGain.gain.value = 1;
+  const mouthDry = context.createGain();
+  mouthDry.gain.value = 1;
+  const mouthWet = context.createGain();
+  mouthWet.gain.value = 0;
+  const mouthF1 = context.createBiquadFilter();
+  mouthF1.type = "bandpass";
+  mouthF1.frequency.value = 280;
+  mouthF1.Q.value = 3.2;
+  const mouthF2 = context.createBiquadFilter();
+  mouthF2.type = "bandpass";
+  mouthF2.frequency.value = 720;
+  mouthF2.Q.value = 4;
+
+  master.connect(tremoloGain);
+  tremoloGain.connect(mouthDry);
+  mouthDry.connect(compressor);
+  tremoloGain.connect(mouthF1);
+  tremoloGain.connect(mouthF2);
+  mouthF1.connect(mouthWet);
+  mouthF2.connect(mouthWet);
+  mouthWet.connect(compressor);
   reverbInput.connect(convolver);
   convolver.connect(reverbWet);
   reverbWet.connect(compressor);
   compressor.connect(analyser);
   analyser.connect(context.destination);
 
-  return { master, compressor, reverbInput, reverbWet, analyser };
+  return { master, tremoloGain, mouthDry, mouthWet, mouthF1, mouthF2, compressor, reverbInput, reverbWet, analyser };
 }
 
 export function createVoiceFilter(
@@ -1988,6 +2015,8 @@ import type {
   ActiveVoiceRecord,
   AudioPriority,
   AudioSampleAsset,
+  ModulationSlotState,
+  ModulationTarget,
   PatchExtensions,
   PedalState,
   PlayOptions,
@@ -2104,6 +2133,13 @@ class SuiteAudioEngine {
   private heldNoteLoopSeconds = HELD_NOTE_LOOP_SECONDS;
   private heldNoteCrossfadeSeconds = HELD_NOTE_LOOP_CROSSFADE_SECONDS;
   private reverbSilentUntil = 0;
+  private pitchBendSemitones = 0;
+  private modSlots: [ModulationSlotState, ModulationSlotState] = [
+    { target: "tremolo", amount: 0 },
+    { target: "mouth-wah", amount: 0 },
+  ];
+  private lfoTimer: ReturnType<typeof setInterval> | null = null;
+  private lfoPhase = 0;
 
   constructor() {
     for (const patch of loadPatches()) this.patches.set(patch.id, clonePatch(patch));
@@ -2123,8 +2159,10 @@ class SuiteAudioEngine {
     if (!this.context || this.context.state === "closed") {
       this.context = createAudioContext();
       this.bus = createSharedAudioBus(this.context);
+      this.context.addEventListener?.("statechange", () => this.syncLfoLoop());
       this.bus.master.gain.value = this.muted ? 0 : this.masterVolume;
       this.bus.reverbWet.gain.value = this.muted ? 0 : 0.12;
+      this.applyStaticModulation();
     }
     if (this.context.state !== "running") {
       let timeout: ReturnType<typeof setTimeout> | undefined;
@@ -2140,6 +2178,7 @@ class SuiteAudioEngine {
       }
     }
     if (this.context.state !== "running") throw new Error(`Browser audio is ${this.context.state}. Tap Test tone to retry.`);
+    this.syncLfoLoop();
     if (options.precacheDefaults !== false) {
       this.precache(["impact-soft", "impact-metal", "impact-low", "digital-snap", "air-chirp", "glass-ping"]);
     }
@@ -2260,12 +2299,14 @@ class SuiteAudioEngine {
     const voice = this.voices.get(voiceId);
     if (!voice?.isNote || voice.releaseScheduled || !voice.sourceFrequency) return;
     const targetMidi = clamp(targetMidiNote + semitoneOffset, 12, 108);
+    voice.baseMidi = targetMidi;
+    const bentMidi = clamp(targetMidi + this.pitchBendSemitones, 12, 108);
     if (voice.presetVoice) {
-      voice.presetVoice.setPitch(targetMidi, glideSeconds);
+      voice.presetVoice.setPitch(bentMidi, glideSeconds);
       return;
     }
     const referenceFrequency = voice.referenceFrequency ?? 220;
-    const targetFrequency = referenceFrequency * 2 ** ((targetMidi - 57) / 12 + (voice.pitchFineCents ?? 0) / 1200);
+    const targetFrequency = referenceFrequency * 2 ** ((bentMidi - 57) / 12 + (voice.pitchFineCents ?? 0) / 1200);
     const rate = clamp(targetFrequency / voice.sourceFrequency, 0.25, 4);
     const now = this.context?.currentTime ?? 0;
     if (!("playbackRate" in voice.sourceNode)) return;
@@ -2273,6 +2314,115 @@ class SuiteAudioEngine {
     playbackRate.cancelScheduledValues(now);
     playbackRate.setValueAtTime(playbackRate.value, now);
     playbackRate.linearRampToValueAtTime(rate, now + clamp(glideSeconds, 0.02, 0.5));
+  }
+
+  setPitchBend(semitones: number): void {
+    this.pitchBendSemitones = clamp(semitones, -12, 12);
+    this.applyLivePitchToVoices();
+  }
+
+  setModulation(slotIndex: 0 | 1, target: ModulationTarget, amount: number): void {
+    this.modSlots[slotIndex] = { target, amount: clamp(amount, 0, 1) };
+    this.applyStaticModulation();
+    this.syncLfoLoop();
+  }
+
+  resetPerformanceControls(): void {
+    this.pitchBendSemitones = 0;
+    this.modSlots = [
+      { target: "tremolo", amount: 0 },
+      { target: "mouth-wah", amount: 0 },
+    ];
+    this.applyLivePitchToVoices();
+    this.applyStaticModulation();
+    this.syncLfoLoop();
+  }
+
+  private getModAmount(target: ModulationTarget): number {
+    const total = this.modSlots.reduce(
+      (sum, slot) => sum + (slot.target === target ? slot.amount : 0),
+      0,
+    );
+    return clamp(total, 0, 1);
+  }
+
+  private applyLivePitchToVoices(vibratoSemitones = 0): void {
+    const now = this.context?.currentTime ?? 0;
+    const totalSemitones = this.pitchBendSemitones + vibratoSemitones;
+    for (const voice of this.voices.values()) {
+      if (!voice.isNote || voice.releaseScheduled || voice.baseMidi === undefined) continue;
+      const targetMidi = clamp(voice.baseMidi + totalSemitones, 12, 108);
+      if (voice.presetVoice) {
+        voice.presetVoice.setPitch(targetMidi, 0.018);
+      } else if ("playbackRate" in voice.sourceNode && voice.sourceFrequency) {
+        const targetFrequency = (voice.referenceFrequency ?? 220)
+          * 2 ** ((targetMidi - 57) / 12 + (voice.pitchFineCents ?? 0) / 1200);
+        voice.sourceNode.playbackRate.setTargetAtTime(
+          clamp(targetFrequency / voice.sourceFrequency, 0.25, 4),
+          now,
+          0.012,
+        );
+      }
+    }
+  }
+
+  private applyStaticModulation(): void {
+    const now = this.context?.currentTime ?? 0;
+    const bus = this.bus;
+    if (!bus) return;
+
+    const mouth = this.getModAmount("mouth-wah");
+    bus.mouthDry.gain.setTargetAtTime(1 - mouth * 0.85, now, 0.015);
+    bus.mouthWet.gain.setTargetAtTime(mouth * 1.45, now, 0.015);
+    bus.mouthF1.frequency.setTargetAtTime(280 + mouth * 540, now, 0.015);
+    bus.mouthF2.frequency.setTargetAtTime(720 + mouth * 730, now, 0.015);
+
+    const cutoffMod = this.getModAmount("filter-cutoff");
+    const reverbMod = this.getModAmount("reverb-send");
+    const maxCutoff = (this.context?.sampleRate ?? 44100) * 0.45;
+    for (const voice of this.voices.values()) {
+      const targetCutoff = voice.baseFilterCutoffHz === undefined
+        ? undefined
+        : clamp(voice.baseFilterCutoffHz * 2 ** (cutoffMod * 2.5), 80, maxCutoff);
+      if (targetCutoff !== undefined) {
+        if (voice.filterNode) {
+          voice.filterNode.frequency.setTargetAtTime(targetCutoff, now, 0.015);
+        }
+        voice.presetVoice?.setFilterCutoff?.(targetCutoff);
+      }
+      if (voice.reverbSendNode && voice.baseReverbSend !== undefined) {
+        voice.reverbSendNode.gain.setTargetAtTime(
+          clamp(voice.baseReverbSend + reverbMod * 0.45, 0, 0.65),
+          now,
+          0.015,
+        );
+      }
+    }
+  }
+
+  private syncLfoLoop(): void {
+    const needsLfo = this.getModAmount("tremolo") > 0.001 || this.getModAmount("vibrato") > 0.001;
+    const audioIsRunning = this.context?.state === "running" && Boolean(this.bus);
+    if (needsLfo && audioIsRunning && !this.lfoTimer) {
+      this.lfoTimer = setInterval(() => {
+        const now = this.context?.currentTime ?? 0;
+        this.lfoPhase = (this.lfoPhase + 0.016 * 5.5 * Math.PI * 2) % (Math.PI * 2);
+        const wave = Math.sin(this.lfoPhase);
+        const tremolo = this.getModAmount("tremolo");
+        if (this.bus) {
+          const gain = 1 - tremolo * 0.55 * (0.5 - 0.5 * wave);
+          this.bus.tremoloGain.gain.setTargetAtTime(gain, now, 0.012);
+        }
+        const vibrato = this.getModAmount("vibrato");
+        if (vibrato > 0.001) this.applyLivePitchToVoices(wave * vibrato * 0.65);
+      }, 16);
+    } else if ((!needsLfo || !audioIsRunning) && this.lfoTimer) {
+      clearInterval(this.lfoTimer);
+      this.lfoTimer = null;
+      const now = this.context?.currentTime ?? 0;
+      this.bus?.tremoloGain.gain.setTargetAtTime(1, now, 0.015);
+      this.applyLivePitchToVoices(0);
+    }
   }
 
   noteOff(voiceId: number | null | undefined): void {
@@ -2442,6 +2592,7 @@ class SuiteAudioEngine {
   }
 
   panicStop(): void {
+    this.pitchBendSemitones = 0;
     const bus = this.bus;
     const context = this.context;
     if (bus && context) {
@@ -2625,9 +2776,17 @@ class SuiteAudioEngine {
     source.loop = true;
     source.loopStart = loop.loopStartSample / context.sampleRate;
     source.loopEnd = loop.loopEndSample / context.sampleRate;
+    if (this.pitchBendSemitones !== 0) {
+      source.playbackRate.value = clamp(2 ** (this.pitchBendSemitones / 12), 0.25, 4);
+    }
 
     const filter = patch.ext.filter.enabled
-      ? createVoiceFilter(context, patch.ext.filter.mode, patch.ext.filter.cutoffHz, patch.ext.filter.resonanceQ)
+      ? createVoiceFilter(
+          context,
+          patch.ext.filter.mode,
+          clamp(patch.ext.filter.cutoffHz * 2 ** (this.getModAmount("filter-cutoff") * 2.5), 80, context.sampleRate * 0.45),
+          patch.ext.filter.resonanceQ,
+        )
       : harmonicActive
         ? createHarmonicResonator(context, params[2] ?? 220, harmonicSettings.mode, harmonicSettings.ring)
         : null;
@@ -2641,7 +2800,8 @@ class SuiteAudioEngine {
     const initialGain = rawVelocity * (this.pedals.soft ? 0.35 : 1);
     gain.gain.setValueAtTime(initialGain, now);
     const reverbSend = context.createGain();
-    reverbSend.gain.value = clamp(patch.ext.space.reverbMix * 0.5, 0, 0.5);
+    const baseReverbSend = clamp(patch.ext.space.reverbMix * 0.5, 0, 0.5);
+    reverbSend.gain.value = clamp(baseReverbSend + this.getModAmount("reverb-send") * 0.45, 0, 0.65);
 
     const sourceOutput: AudioNode = filter ?? source;
     if (filter) {
@@ -2660,6 +2820,11 @@ class SuiteAudioEngine {
       gainNode: gain,
       isNote: true,
       noteVelocity: rawVelocity,
+      baseMidi: midi,
+      filterNode: filter,
+      baseFilterCutoffHz: patch.ext.filter.enabled ? patch.ext.filter.cutoffHz : undefined,
+      reverbSendNode: reverbSend,
+      baseReverbSend,
       sourceFrequency: referenceFrequency * 2 ** ((midi - 57) / 12 + pitchFineCents / 1200),
       referenceFrequency,
       pitchFineCents,
@@ -2701,20 +2866,26 @@ class SuiteAudioEngine {
     const panner = context.createStereoPanner();
     panner.pan.value = clamp(pan, -1, 1);
     const reverbSend = context.createGain();
-    reverbSend.gain.value = clamp(patch.ext.space.reverbMix * 0.5, 0, 0.5);
+    const baseReverbSend = clamp(patch.ext.space.reverbMix * 0.5, 0, 0.5);
+    reverbSend.gain.value = clamp(baseReverbSend + this.getModAmount("reverb-send") * 0.45, 0, 0.65);
     panner.connect(bus.master);
     panner.connect(reverbSend).connect(bus.reverbInput);
     const levelScale = clamp(patch.params[0] ?? 1, 0, 1) * (this.pedals.soft ? 0.35 : 1);
     const waveformByShape: InstrumentWave[] = ["sine", "triangle", "sawtooth", "square", "sine", "pulse"];
     const shape = clamp(Math.round(patch.params[6] ?? 0), 0, waveformByShape.length - 1);
     const voice = createPresetVoice(context, preset, {
-      midiNote: midi,
+      midiNote: clamp(midi + this.pitchBendSemitones, 12, 108),
       velocity: velocity * levelScale,
       level: 1,
       attackSeconds: patch.params[3] ?? preset.envelope.attackSeconds,
       releaseSeconds: patch.params[5] ?? preset.envelope.releaseSeconds,
       filterMode: patch.ext.filter.mode,
-      cutoffHz: patch.ext.filter.enabled ? patch.ext.filter.cutoffHz : preset.filter.cutoffHz,
+      cutoffHz: clamp(
+        (patch.ext.filter.enabled ? patch.ext.filter.cutoffHz : preset.filter.cutoffHz)
+          * 2 ** (this.getModAmount("filter-cutoff") * 2.5),
+        80,
+        context.sampleRate * 0.45,
+      ),
       resonanceQ: patch.ext.filter.enabled ? patch.ext.filter.resonanceQ : preset.filter.q,
       waveform: waveformByShape[shape],
       pulseWidth: patch.params[7] === undefined ? preset.pulseWidth : clamp(patch.params[7], 0.05, 0.95),
@@ -2740,6 +2911,10 @@ class SuiteAudioEngine {
       levelScale,
       isNote: true,
       noteVelocity: velocity,
+      baseMidi: midi,
+      baseFilterCutoffHz: patch.ext.filter.enabled ? patch.ext.filter.cutoffHz : preset.filter.cutoffHz,
+      reverbSendNode: reverbSend,
+      baseReverbSend,
       sourceFrequency: 440 * 2 ** ((midi - 69) / 12),
       referenceFrequency: preset.defaultFrequency,
       pitchFineCents: patch.ext.pitchFineCents,
@@ -3479,6 +3654,12 @@ export type ZzfxParams = [
 
 export type HarmonicMode = "off" | "12th" | "7th" | "5th" | "pinch";
 export type HarmonicVariant = "normal" | "bright" | "hollow";
+export type ModulationTarget = "tremolo" | "vibrato" | "mouth-wah" | "filter-cutoff" | "reverb-send";
+
+export interface ModulationSlotState {
+  target: ModulationTarget;
+  amount: number;
+}
 
 export interface HarmonicSettings {
   enabled: boolean;
@@ -3588,6 +3769,7 @@ export interface ActiveVoiceRecord {
   presetVoice?: {
     setPitch(midiNote: number, glideSeconds?: number): void;
     setLevel(level: number): void;
+    setFilterCutoff?(cutoffHz: number): void;
     stopAt(time: number): void;
     disconnect(): void;
   };
@@ -3595,6 +3777,11 @@ export interface ActiveVoiceRecord {
   isNote?: boolean;
   noteReleased?: boolean;
   noteVelocity?: number;
+  baseMidi?: number;
+  filterNode?: BiquadFilterNode | null;
+  baseFilterCutoffHz?: number;
+  reverbSendNode?: GainNode;
+  baseReverbSend?: number;
   sourceFrequency?: number;
   referenceFrequency?: number;
   pitchFineCents?: number;
@@ -7045,7 +7232,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import StudioView from "./studio/StudioView";
 import LoopTuning from "./LoopTuning";
 import type { SoundPatch, SuiteExtension, StudioStatus, StudioViewProps, ZzfxClassicParams, SequenceStep } from "./studio/types";
-import type { PatchExtensions, SuitePatch, SuiteSong, ZzfxParams } from "@/audio/types";
+import type { ModulationSlotState, PatchExtensions, SuitePatch, SuiteSong, ZzfxParams } from "@/audio/types";
 import { suiteAudio } from "@/audio/engine/suiteAudioEngine";
 import { applyBitCrush, generateZzfxSamples } from "@/audio/engine/zzfxCore";
 import {
@@ -7204,6 +7391,9 @@ export default function ZZFXMOD26Page() {
   const [analyser, setAnalyser] = useState<AnalyserNode | null>(null);
   const [masterVolume, setMasterVolume] = useState(0.82);
   const [rawCode, setRawCode] = useState("");
+  const [pitchBend, setPitchBend] = useState(0);
+  const [mod1, setMod1] = useState<ModulationSlotState>({ target: "tremolo", amount: 0 });
+  const [mod2, setMod2] = useState<ModulationSlotState>({ target: "mouth-wah", amount: 0 });
   const [sequence, setSequence] = useState<SequenceStep[]>(() => {
     const saved = suiteAudio.getSong("studio-sequence");
     return saved ? sequenceFromSong(saved) : sequenceFromSong({
@@ -7327,6 +7517,7 @@ export default function ZZFXMOD26Page() {
       if (audioTestTimer.current !== null) clearTimeout(audioTestTimer.current);
       keyboardVoiceNotes.current.clear();
       suiteAudio.stopAll();
+      suiteAudio.resetPerformanceControls();
       noteVoiceIds.current.clear();
       noteRequests.current.clear();
     };
@@ -7485,7 +7676,11 @@ export default function ZZFXMOD26Page() {
   const handleStop = useCallback((panic = false) => {
     playbackGeneration.current += 1;
     if (audioTestTimer.current !== null) clearTimeout(audioTestTimer.current);
-    if (panic) suiteAudio.panicStop();
+    if (panic) {
+      suiteAudio.panicStop();
+      suiteAudio.setPitchBend(0);
+      setPitchBend(0);
+    }
     else suiteAudio.stopAll();
     setKeyboardResetKey(value => value + 1);
     noteVoiceIds.current.clear();
@@ -7503,6 +7698,18 @@ export default function ZZFXMOD26Page() {
   }, [notify]);
 
   const handlePanic = useCallback(() => handleStop(true), [handleStop]);
+
+  const handlePitchBendChange = useCallback((normalized: number) => {
+    const clamped = Math.max(-1, Math.min(1, normalized));
+    setPitchBend(clamped);
+    suiteAudio.setPitchBend(clamped * 2);
+  }, []);
+
+  const handleModChange = useCallback((slot: 0 | 1, next: ModulationSlotState) => {
+    if (slot === 0) setMod1(next);
+    else setMod2(next);
+    suiteAudio.setModulation(slot, next.target, next.amount);
+  }, []);
 
   useEffect(() => {
     if (window.parent === window || new URLSearchParams(window.location.search).get("sammyEmbed") !== "1") return;
@@ -7618,6 +7825,8 @@ export default function ZZFXMOD26Page() {
       playbackGeneration.current += 1;
       if (audioTestTimer.current !== null) clearTimeout(audioTestTimer.current);
       suiteAudio.stopAll();
+      suiteAudio.setPitchBend(0);
+      setPitchBend(0);
       setKeyboardResetKey(value => value + 1);
       suiteAudio.setPedals({ soft: false, sustain: false, sostenuto: false, latchMode: false });
       noteVoiceIds.current.clear();
@@ -7948,6 +8157,11 @@ export default function ZZFXMOD26Page() {
     rawCode,
     analyser,
     soundingKeyboardNotes,
+    pitchBend,
+    mod1,
+    mod2,
+    onPitchBendChange: handlePitchBendChange,
+    onModChange: handleModChange,
     onPatchSelect: (id) => {
       if (workingPatch && !window.confirm("Discard the unsaved working sound and load this sound?")) return;
       setWorkingPatch(undefined);
@@ -8909,6 +9123,29 @@ export function releaseSecondsToSlider(seconds: number, maxSeconds = 3): number 
   .micro-key-label b, .studio-left-column .micro-key-label b { font-size: 9pt; }
   .micro-key-label small { font-size: 6pt; }
 }
+
+/* Touch performance controls sit beside the keyboard, without covering keys. */
+.keyboard-deck { display: flex; align-items: stretch; gap: 8px; min-width: 0; }
+.keyboard-deck > .keys { flex: 1; min-width: 0; }
+.perf-deck-left { display: flex; align-items: stretch; gap: 6px; flex: 0 0 auto; }
+.perf-slot { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 42px; min-width: 0; }
+.perf-target-select { width: 100%; height: 20px; border: 1px solid var(--line); background: #f0eee6; color: var(--ink); padding: 0 2px; font: 7px "DM Mono", monospace; }
+.perf-slider { display: flex; flex: 1; flex-direction: column; align-items: center; width: 100%; min-height: 0; gap: 4px; user-select: none; -webkit-user-select: none; }
+.perf-slider-track { position: relative; display: block; flex: 1; width: 26px; min-height: 96px; border: 1px solid #b8b7ad; border-radius: 3px; background: #e8e5da; touch-action: none; cursor: ns-resize; }
+.perf-slider-track:focus-visible { outline: 2px solid #82974c; outline-offset: 2px; }
+.perf-slider-center-mark { position: absolute; top: 50%; right: 2px; left: 2px; height: 1px; background: #9a9b8f; pointer-events: none; }
+.perf-slider-fill { position: absolute; right: 3px; left: 3px; border-radius: 2px; background: #a9b873; pointer-events: none; }
+.perf-slider-thumb { position: absolute; right: -2px; left: -2px; height: 10px; transform: translateY(50%); border: 1px solid var(--acid); border-radius: 2px; background: var(--ink); pointer-events: none; }
+.perf-slider-label, .perf-slider-readout { color: var(--muted); font: 7px/1 "DM Mono", monospace; white-space: nowrap; }
+.perf-slider.is-dragging .perf-slider-thumb { background: #53643a; }
+
+@media (max-width: 430px) {
+  .keyboard-deck { gap: 5px; }
+  .perf-deck-left { gap: 3px; }
+  .perf-slot { width: 34px; }
+  .perf-target-select { font-size: 6px; }
+  .perf-slider-track { width: 22px; }
+}
 .pedal-tools { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; border-top: 1px solid #e8e5da; margin-top: 5px; }
 .pedal-tools .microtonal-method-toggle { grid-column: 1; grid-row: 1; justify-self: start; display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font: 7px "DM Mono", monospace; white-space: nowrap; cursor: pointer; }
 .microtonal-method-toggle input { width: 13px; height: 13px; margin: 0; accent-color: #82974c; }
@@ -9013,12 +9250,13 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
 import { Link } from "wouter";
 import { ArrowLeft, AudioLines, ChevronDown, ChevronLeft, ChevronRight, Copy, Dices, Download, FileCode2, FileUp, Headphones, Lock, LockKeyhole, Pause, Play, Plus, RotateCcw, Save, SlidersHorizontal, Sparkles, Star, Trash2, Undo2, Redo2, Volume2, Waves } from "lucide-react";
-import type { HarmonicMode, HarmonicSettings, HarmonicVariant } from "@/audio/types";
+import type { HarmonicMode, HarmonicSettings, HarmonicVariant, ModulationTarget } from "@/audio/types";
 import { DEFAULT_HARMONIC_SETTINGS } from "@/audio/engine/soundBankStore";
 import type { StudioViewProps, SoundPatch, ZzfxClassicParams, SuiteExtension } from "./types";
 import { canShiftKeyboardOctave, keyboardFrequencyRange, PET_HIGH_PITCH_WARNING_HZ, shiftKeyboardNote } from "./keyboardPitch";
 import { keyboardRangeLabel, microtonalKeyPosition, releaseSecondsToSlider, releaseSliderToSeconds, staffNote } from "./musicStaff";
 import SourceDownloads from "../SourceDownloads";
+import { TouchPerformanceSlider } from "./TouchPerformanceSlider";
 import "./studio.css";
 
 const classicFields: { key: keyof ZzfxClassicParams; label: string; min: number; max: number; step: number; unit?: string }[] = [
@@ -9332,7 +9570,8 @@ function Keyboard({
   onNoteOn, onNoteOff, onNoteVolumeChange, onNoteGlide, onPedalChange, onDamperTailChange, onPedalLatchChange,
   activePedals, onHeldNotesChange, analyser, resetKey, muted, onMuteToggle, onPanicClick, onResetPatch,
   harmonics, onHarmonicsChange, harmonicsDisabled, audioSampleRate = 44100, soundingNotes,
-}: Pick<StudioViewProps, "onNoteOn" | "onNoteOff" | "onNoteVolumeChange" | "onNoteGlide" | "onPedalChange" | "onDamperTailChange" | "onPedalLatchChange" | "muted" | "onMuteToggle" | "onResetPatch" | "audioSampleRate"> & {
+  pitchBend, mod1, mod2, onPitchBendChange, onModChange,
+}: Pick<StudioViewProps, "onNoteOn" | "onNoteOff" | "onNoteVolumeChange" | "onNoteGlide" | "onPedalChange" | "onDamperTailChange" | "onPedalLatchChange" | "muted" | "onMuteToggle" | "onResetPatch" | "audioSampleRate" | "pitchBend" | "mod1" | "mod2" | "onPitchBendChange" | "onModChange"> & {
   activePedals: ReadonlySet<string>;
   onHeldNotesChange: (notes: string[]) => void;
   soundingNotes: string[];
@@ -9561,20 +9800,59 @@ function Keyboard({
       <div className="wave-controls"><button type="button" className="panic-mute" data-testid="button-mute" aria-pressed={Boolean(muted)} onClick={onMuteToggle}>{muted ? "Unmute" : "Mute"}</button><button type="button" className="panic-control" data-panic-button data-testid="button-panic-reset" aria-label="Panic stop all sound" title="Panic stops audio immediately and clears held keys, pedals, and playback" onClick={onPanicClick}><Pause size={13} fill="currentColor" /> Panic</button><button type="button" className="patch-reset" data-testid="button-reset-flute" title="Restore the original Soft Flute sound; this stays unsaved and can be undone" onClick={onResetPatch}>Reset</button><label className="wave-toggle"><input type="checkbox" checked={waveformEnabled} onChange={event => setWaveformEnabled(event.currentTarget.checked)} /> Wave</label>
         <label className="wave-color" title="Waveform color"><span className="visually-hidden">Waveform color</span><input type="color" value={waveColor} onChange={event => setWaveColor(event.currentTarget.value)} /></label></div></div>
     <div className="velocity-hint">Top: very soft · middle: medium · bottom: loud · slide vertically for volume</div>
-    <div className="keys" data-testid="keyboard-keys" ref={keySurfaceRef} onPointerMove={glidePointer}>
-      <div className="velocity-zone zone-soft" /><div className="velocity-zone zone-medium" /><div className="velocity-zone zone-loud" />
-      <canvas className="key-waveform" aria-hidden="true" style={{ visibility: waveformEnabled ? "visible" : "hidden" }} />
-      {white.map((note) =>
-      <button key={note} type="button" data-note={note} aria-label={`Play ${note}`} data-testid={`key-${note}`} className={`key-white ${held.has(note) ? "key-held" : ""}`}
-        onPointerDown={event => startNote(event, note)} onPointerUp={releaseNote} onPointerCancel={releaseNote} onLostPointerCapture={releaseNote} />)}
-      {black.map(({ note, after }) => <button key={note} type="button" data-note={note} aria-label={`Play ${note}`} data-testid={`key-${note}`}
-        className={`key-black ${held.has(note) ? "key-held" : ""}`} style={{ left: `${((after + 1) / 14) * 100}%` }}
-        onPointerDown={event => startNote(event, note)} onPointerUp={releaseNote} onPointerCancel={releaseNote} onLostPointerCapture={releaseNote} />)}
-      <div className="key-labels" aria-hidden="true">
-        {white.map(note => <KeyNoteLabel key={note} note={note} />)}
-        {black.map(({ note, after }) => <span key={note} className="black-label-slot" style={{ left: `${((after + 1) / 14) * 100}%` }}><KeyNoteLabel note={note} dark /></span>)}
+    <div className="keyboard-deck">
+      <div className="perf-deck-left" aria-label="Pitch and modulation controls">
+        <div className="perf-slot">
+          <TouchPerformanceSlider
+            label="Pitch bend"
+            bipolar
+            snapBack
+            value={pitchBend}
+            readout={`${pitchBend >= 0 ? "+" : ""}${(pitchBend * 2).toFixed(1)} st`}
+            onChange={onPitchBendChange}
+          />
+        </div>
+        {([0, 1] as const).map((slot) => {
+          const mod = slot === 0 ? mod1 : mod2;
+          return (
+            <div key={slot} className="perf-slot">
+              <select
+                aria-label={`Modulation ${slot + 1} target`}
+                className="perf-target-select"
+                value={mod.target}
+                onChange={(event) => onModChange(slot, { ...mod, target: event.currentTarget.value as ModulationTarget })}
+              >
+                <option value="tremolo">TREM</option>
+                <option value="vibrato">VIB</option>
+                <option value="mouth-wah">WAH</option>
+                <option value="filter-cutoff">FILT</option>
+                <option value="reverb-send">VERB</option>
+              </select>
+              <TouchPerformanceSlider
+                label={`MOD ${slot + 1}`}
+                value={mod.amount}
+                readout={`${Math.round(mod.amount * 100)}%`}
+                onChange={(amount) => onModChange(slot, { ...mod, amount })}
+              />
+            </div>
+          );
+        })}
       </div>
-      <StaffOverlay notes={soundingNotes} />
+      <div className="keys" data-testid="keyboard-keys" ref={keySurfaceRef} onPointerMove={glidePointer}>
+        <div className="velocity-zone zone-soft" /><div className="velocity-zone zone-medium" /><div className="velocity-zone zone-loud" />
+        <canvas className="key-waveform" aria-hidden="true" style={{ visibility: waveformEnabled ? "visible" : "hidden" }} />
+        {white.map((note) =>
+          <button key={note} type="button" data-note={note} aria-label={`Play ${note}`} data-testid={`key-${note}`} className={`key-white ${held.has(note) ? "key-held" : ""}`}
+            onPointerDown={event => startNote(event, note)} onPointerUp={releaseNote} onPointerCancel={releaseNote} onLostPointerCapture={releaseNote} />)}
+        {black.map(({ note, after }) => <button key={note} type="button" data-note={note} aria-label={`Play ${note}`} data-testid={`key-${note}`}
+          className={`key-black ${held.has(note) ? "key-held" : ""}`} style={{ left: `${((after + 1) / 14) * 100}%` }}
+          onPointerDown={event => startNote(event, note)} onPointerUp={releaseNote} onPointerCancel={releaseNote} onLostPointerCapture={releaseNote} />)}
+        <div className="key-labels" aria-hidden="true">
+          {white.map(note => <KeyNoteLabel key={note} note={note} />)}
+          {black.map(({ note, after }) => <span key={note} className="black-label-slot" style={{ left: `${((after + 1) / 14) * 100}%` }}><KeyNoteLabel note={note} dark /></span>)}
+        </div>
+        <StaffOverlay notes={soundingNotes} />
+      </div>
     </div>
     <div className={`microtonal-row ${useIncorrectMicrotonalLayout ? "microtonal-row-original" : "microtonal-row-aligned"}`} aria-label="Quarter-tone keys" onPointerMove={glidePointer}>
       {Array.from({ length: 24 }, (_, index) => {
@@ -9974,7 +10252,9 @@ export default function StudioView(props: StudioViewProps) {
             onPedalLatchChange={props.onPedalLatchChange} activePedals={pedalsDown} onHeldNotesChange={handleHeldNotesChange}
             soundingNotes={props.soundingKeyboardNotes ?? []}
             harmonics={patch?.ext.harmonics ?? DEFAULT_HARMONIC_SETTINGS} onHarmonicsChange={patch ? updateHarmonics : () => undefined}
-            harmonicsDisabled={!patch} audioSampleRate={props.audioSampleRate} />
+            harmonicsDisabled={!patch} audioSampleRate={props.audioSampleRate}
+            pitchBend={props.pitchBend} mod1={props.mod1} mod2={props.mod2}
+            onPitchBendChange={props.onPitchBendChange} onModChange={props.onModChange} />
           <section className="generate-panel panel">
             <div className="panel-title"><div><span className="eyebrow">ORIGINAL ZzFX WORKFLOW</span><h2>Generate</h2></div><Sparkles size={17} /></div>
             <div className="generate-featured">
@@ -10081,8 +10361,114 @@ export default function StudioView(props: StudioViewProps) {
   </main>;
 }
 
+=== FILE: artifacts/awl-suite/src/pages/zzfxmod26/studio/TouchPerformanceSlider.tsx ===
+import { useCallback, useRef, useState } from "react";
+import type { KeyboardEvent, PointerEvent } from "react";
+
+export interface TouchPerformanceSliderProps {
+  label: string;
+  value: number;
+  bipolar?: boolean;
+  snapBack?: boolean;
+  readout?: string;
+  onChange: (value: number) => void;
+}
+
+export function TouchPerformanceSlider({
+  label,
+  value,
+  bipolar = false,
+  snapBack = false,
+  readout,
+  onChange,
+}: TouchPerformanceSliderProps) {
+  const trackRef = useRef<HTMLDivElement | null>(null);
+  const activePointerId = useRef<number | null>(null);
+  const [dragging, setDragging] = useState(false);
+
+  const valueFromClientY = useCallback((clientY: number) => {
+    const rect = trackRef.current?.getBoundingClientRect();
+    if (!rect || rect.height <= 0) return 0;
+    const normalized = Math.max(0, Math.min(1, 1 - (clientY - rect.top) / rect.height));
+    return bipolar ? normalized * 2 - 1 : normalized;
+  }, [bipolar]);
+
+  const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    if (activePointerId.current !== null) return;
+    event.preventDefault();
+    event.stopPropagation();
+    activePointerId.current = event.pointerId;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    setDragging(true);
+    onChange(valueFromClientY(event.clientY));
+  };
+
+  const handlePointerMove = (event: PointerEvent<HTMLDivElement>) => {
+    if (activePointerId.current !== event.pointerId) return;
+    event.preventDefault();
+    onChange(valueFromClientY(event.clientY));
+  };
+
+  const releasePointer = (event: PointerEvent<HTMLDivElement>) => {
+    if (activePointerId.current !== event.pointerId) return;
+    activePointerId.current = null;
+    setDragging(false);
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    if (snapBack) onChange(0);
+  };
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const step = event.shiftKey ? 0.1 : 0.02;
+    let nextValue: number | undefined;
+    if (event.key === "ArrowUp" || event.key === "ArrowRight") nextValue = value + step;
+    if (event.key === "ArrowDown" || event.key === "ArrowLeft") nextValue = value - step;
+    if (event.key === "Home") nextValue = bipolar ? -1 : 0;
+    if (event.key === "End") nextValue = bipolar ? 1 : 1;
+    if (nextValue === undefined) return;
+    event.preventDefault();
+    onChange(Math.max(bipolar ? -1 : 0, Math.min(1, nextValue)));
+  };
+
+  const thumbPercent = bipolar ? ((value + 1) / 2) * 100 : value * 100;
+
+  return (
+    <div className={`perf-slider ${dragging ? "is-dragging" : ""}`}>
+      <div
+        ref={trackRef}
+        className="perf-slider-track"
+        role="slider"
+        tabIndex={0}
+        aria-label={label}
+        aria-valuemin={bipolar ? -1 : 0}
+        aria-valuemax={1}
+        aria-valuenow={Number(value.toFixed(2))}
+        style={{ touchAction: "none" }}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={releasePointer}
+        onPointerCancel={releasePointer}
+        onLostPointerCapture={releasePointer}
+        onKeyDown={handleKeyDown}
+      >
+        {bipolar && <span className="perf-slider-center-mark" aria-hidden="true" />}
+        <span
+          className="perf-slider-fill"
+          style={bipolar
+            ? { bottom: value >= 0 ? "50%" : `${thumbPercent}%`, height: `${Math.abs(value) * 50}%` }
+            : { bottom: "0%", height: `${thumbPercent}%` }}
+        />
+        <span className="perf-slider-thumb" style={{ bottom: `${thumbPercent}%` }} />
+      </div>
+      <span className="perf-slider-label">{label}</span>
+      {readout && <output className="perf-slider-readout">{readout}</output>}
+    </div>
+  );
+}
+
 === FILE: artifacts/awl-suite/src/pages/zzfxmod26/studio/types.ts ===
-import type { HarmonicSettings } from "@/audio/types";
+import type { HarmonicSettings, ModulationSlotState } from "@/audio/types";
 
 export type ZzfxClassicParams = {
   volume: number;
@@ -10168,6 +10554,9 @@ export type StudioViewProps = {
   soundingKeyboardNotes?: string[];
   sampleName?: string;
   rawCode?: string;
+  pitchBend: number;
+  mod1: ModulationSlotState;
+  mod2: ModulationSlotState;
   onPatchSelect: (id: string) => void;
   onPatchChange: (patch: SoundPatch) => void;
   onPreviewPatch: (patch: SoundPatch) => void;
@@ -10202,6 +10591,8 @@ export type StudioViewProps = {
   onTempoChange: (tempo: number) => void;
   onSequencePlay?: () => void;
   onSequenceStop?: () => void;
+  onPitchBendChange: (normalized: number) => void;
+  onModChange: (slot: 0 | 1, next: ModulationSlotState) => void;
 };
 
 === FILE: artifacts/sammy-speech/.gitignore ===
@@ -21509,6 +21900,7 @@ export interface PresetVoice {
   readonly source: OscillatorNode;
   readonly gain: GainNode;
   setPitch(midiNote: number, glideSeconds?: number): void;
+  setFilterCutoff(cutoffHz: number): void;
   setLevel(level: number): void;
   release(releaseSeconds?: number): void;
   releaseAt(time: number, releaseSeconds?: number): void;
@@ -21733,6 +22125,15 @@ export function createPresetVoice(
         oscillator.frequency.linearRampToValueAtTime(targetFrequency * ratio, end);
       });
     },
+    setFilterCutoff(cutoffHz) {
+      const now = context.currentTime;
+      filter.frequency.cancelScheduledValues(now);
+      filter.frequency.setTargetAtTime(
+        clamp(cutoffHz, 40, context.sampleRate * 0.45),
+        now,
+        0.015,
+      );
+    },
     setLevel(nextLevel) {
       const now = context.currentTime;
       output.gain.cancelScheduledValues(now);
@@ -21814,18 +22215,18 @@ artifacts/api-server/src/routes/routes.ts (7540 bytes)
 artifacts/api-server/tsconfig.json (335 bytes)
 artifacts/awl-suite/package.json (3758 bytes)
 artifacts/awl-suite/src/App.tsx (14566 bytes)
-artifacts/awl-suite/src/audio/engine/dspChain.ts (2270 bytes)
+artifacts/awl-suite/src/audio/engine/dspChain.ts (3147 bytes)
 artifacts/awl-suite/src/audio/engine/harmonicSynthesis.test.ts (3341 bytes)
 artifacts/awl-suite/src/audio/engine/harmonicSynthesis.ts (3967 bytes)
 artifacts/awl-suite/src/audio/engine/heldNotes.test.ts (11556 bytes)
 artifacts/awl-suite/src/audio/engine/soundBankStore.ts (13859 bytes)
-artifacts/awl-suite/src/audio/engine/suiteAudioEngine.ts (36574 bytes)
+artifacts/awl-suite/src/audio/engine/suiteAudioEngine.ts (42461 bytes)
 artifacts/awl-suite/src/audio/engine/sustainLoop.test.ts (3219 bytes)
 artifacts/awl-suite/src/audio/engine/sustainLoop.ts (4334 bytes)
 artifacts/awl-suite/src/audio/engine/zzfxCore.test.ts (4073 bytes)
 artifacts/awl-suite/src/audio/engine/zzfxCore.ts (4726 bytes)
 artifacts/awl-suite/src/audio/engine/zzfxm.ts (4158 bytes)
-artifacts/awl-suite/src/audio/types.ts (3286 bytes)
+artifacts/awl-suite/src/audio/types.ts (3670 bytes)
 artifacts/awl-suite/src/audio/vendor/UPSTREAM.md (685 bytes)
 artifacts/awl-suite/src/audio/wavExport.ts (1853 bytes)
 artifacts/awl-suite/src/components/error-boundary.tsx (2735 bytes)
@@ -21836,7 +22237,7 @@ artifacts/awl-suite/src/lib/routeMeta.ts (13250 bytes)
 artifacts/awl-suite/src/lib/utils.ts (1892 bytes)
 artifacts/awl-suite/src/main.tsx (242 bytes)
 artifacts/awl-suite/src/pages/home.tsx (112776 bytes)
-artifacts/awl-suite/src/pages/zzfxmod26/index.tsx (41774 bytes)
+artifacts/awl-suite/src/pages/zzfxmod26/index.tsx (42741 bytes)
 artifacts/awl-suite/src/pages/zzfxmod26/loopTuning.css (1097 bytes)
 artifacts/awl-suite/src/pages/zzfxmod26/LoopTuning.tsx (2178 bytes)
 artifacts/awl-suite/src/pages/zzfxmod26/sammyBridge.ts (1541 bytes)
@@ -21845,9 +22246,10 @@ artifacts/awl-suite/src/pages/zzfxmod26/studio/keyboardPitch.test.ts (1317 bytes
 artifacts/awl-suite/src/pages/zzfxmod26/studio/keyboardPitch.ts (1566 bytes)
 artifacts/awl-suite/src/pages/zzfxmod26/studio/musicStaff.test.ts (1798 bytes)
 artifacts/awl-suite/src/pages/zzfxmod26/studio/musicStaff.ts (2308 bytes)
-artifacts/awl-suite/src/pages/zzfxmod26/studio/studio.css (51950 bytes)
-artifacts/awl-suite/src/pages/zzfxmod26/studio/StudioView.tsx (72345 bytes)
-artifacts/awl-suite/src/pages/zzfxmod26/studio/types.ts (3428 bytes)
+artifacts/awl-suite/src/pages/zzfxmod26/studio/studio.css (53856 bytes)
+artifacts/awl-suite/src/pages/zzfxmod26/studio/StudioView.tsx (74306 bytes)
+artifacts/awl-suite/src/pages/zzfxmod26/studio/TouchPerformanceSlider.tsx (3762 bytes)
+artifacts/awl-suite/src/pages/zzfxmod26/studio/types.ts (3644 bytes)
 artifacts/sammy-speech/.gitignore (62 bytes)
 artifacts/sammy-speech/.replit-artifact/artifact.toml (831 bytes)
 artifacts/sammy-speech/components.json (434 bytes)
@@ -21948,7 +22350,7 @@ lib/zzfxmod-soundbank/src/index.ts (78 bytes)
 lib/zzfxmod-soundbank/src/player.ts (5026 bytes)
 lib/zzfxmod-soundbank/src/presets.test.ts (1092 bytes)
 lib/zzfxmod-soundbank/src/presets.ts (6554 bytes)
-lib/zzfxmod-soundbank/src/voice.ts (10931 bytes)
+lib/zzfxmod-soundbank/src/voice.ts (11236 bytes)
 lib/zzfxmod-soundbank/tsconfig.json (272 bytes)
 package.json (650 bytes)
 

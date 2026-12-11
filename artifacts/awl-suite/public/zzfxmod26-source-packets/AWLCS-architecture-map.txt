@@ -33,7 +33,7 @@ Export bodies are omitted; CSS files are listed without JS/TS exports.
   export type AperiodicPoint
 --- artifacts/awl-suite/src/App.tsx (14566 bytes) ---
   export default App
---- artifacts/awl-suite/src/audio/engine/dspChain.ts (2270 bytes) ---
+--- artifacts/awl-suite/src/audio/engine/dspChain.ts (3147 bytes) ---
   export function createSharedAudioBus(context: AudioContext): SharedAudioBus
   export function createVoiceFilter(context: AudioContext, mode: BiquadFilterType, cutoffHz: number, resonanceQ: number): BiquadFilterNode
   export interface SharedAudioBus
@@ -58,7 +58,7 @@ Export bodies are omitted; CSS files are listed without JS/TS exports.
   export function savePatches(patches: SuitePatch[]): boolean
   export function saveSongs(songs: SuiteSong[]): boolean
   export function toClassicZzfxArray(params: ZzfxParams): string
---- artifacts/awl-suite/src/audio/engine/suiteAudioEngine.ts (36574 bytes) ---
+--- artifacts/awl-suite/src/audio/engine/suiteAudioEngine.ts (42461 bytes) ---
   export const suiteAudio
 --- artifacts/awl-suite/src/audio/engine/sustainLoop.test.ts (3219 bytes) ---
   [no exported declarations]
@@ -78,10 +78,11 @@ Export bodies are omitted; CSS files are listed without JS/TS exports.
 --- artifacts/awl-suite/src/audio/engine/zzfxm.ts (4158 bytes) ---
   export function renderZzfxmSong(song: ZzfxmSongData, sampleRate): [Float32Array, Float32Array]
   export type ZzfxmSongData
---- artifacts/awl-suite/src/audio/types.ts (3286 bytes) ---
+--- artifacts/awl-suite/src/audio/types.ts (3670 bytes) ---
   export interface ActiveVoiceRecord
   export interface AudioSampleAsset
   export interface HarmonicSettings
+  export interface ModulationSlotState
   export interface NoteEvent
   export interface PatchExtensions
   export interface PedalState
@@ -93,6 +94,7 @@ Export bodies are omitted; CSS files are listed without JS/TS exports.
   export type AudioPriority
   export type HarmonicMode
   export type HarmonicVariant
+  export type ModulationTarget
   export type ZzfxParams
 --- artifacts/awl-suite/src/audio/wavExport.ts (1853 bytes) ---
   export function downloadBlob(blob: Blob, fileName: string): void
@@ -2992,7 +2994,7 @@ Export bodies are omitted; CSS files are listed without JS/TS exports.
   [no exported declarations]
 --- artifacts/awl-suite/src/pages/surface-editor/wireOverlayDepth.ts (619 bytes) ---
   export function wireOverlayDepth(displayMode: string, lineWidth: number)
---- artifacts/awl-suite/src/pages/zzfxmod26/index.tsx (41774 bytes) ---
+--- artifacts/awl-suite/src/pages/zzfxmod26/index.tsx (42741 bytes) ---
   export default function ZZFXMOD26Page()
 --- artifacts/awl-suite/src/pages/zzfxmod26/loopTuning.css (1097 bytes) ---
   [CSS file; no JS/TS exports]
@@ -3026,11 +3028,14 @@ Export bodies are omitted; CSS files are listed without JS/TS exports.
   export function staffNote(note: string): StaffNote | null
   export type MicrotonalKeyPosition
   export type StaffNote
---- artifacts/awl-suite/src/pages/zzfxmod26/studio/studio.css (51950 bytes) ---
+--- artifacts/awl-suite/src/pages/zzfxmod26/studio/studio.css (53856 bytes) ---
   [CSS file; no JS/TS exports]
---- artifacts/awl-suite/src/pages/zzfxmod26/studio/StudioView.tsx (72345 bytes) ---
+--- artifacts/awl-suite/src/pages/zzfxmod26/studio/StudioView.tsx (74306 bytes) ---
   export default function StudioView(props: StudioViewProps)
---- artifacts/awl-suite/src/pages/zzfxmod26/studio/types.ts (3428 bytes) ---
+--- artifacts/awl-suite/src/pages/zzfxmod26/studio/TouchPerformanceSlider.tsx (3762 bytes) ---
+  export function TouchPerformanceSlider({ label, value, bipolar = false, snapBack = false, readout, onChange, }: TouchPerformanceSliderProps)
+  export interface TouchPerformanceSliderProps
+--- artifacts/awl-suite/src/pages/zzfxmod26/studio/types.ts (3644 bytes) ---
   export type SequenceStep
   export type SoundPatch
   export type StudioStatus
@@ -3580,7 +3585,7 @@ Export bodies are omitted; CSS files are listed without JS/TS exports.
   export type InstrumentWave
   export type OnsetKind
   export type PresetFilter
---- lib/zzfxmod-soundbank/src/voice.ts (10931 bytes) ---
+--- lib/zzfxmod-soundbank/src/voice.ts (11236 bytes) ---
   export function createPresetVoice(context: AudioContext, presetOrId: InstrumentPreset | string, options: PresetVoiceOptions): PresetVoice | null
   export interface PresetVoice
   export interface PresetVoiceOptions

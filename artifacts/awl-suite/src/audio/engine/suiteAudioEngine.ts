@@ -2,6 +2,8 @@ import type {
   ActiveVoiceRecord,
   AudioPriority,
   AudioSampleAsset,
+  ModulationSlotState,
+  ModulationTarget,
   PatchExtensions,
   PedalState,
   PlayOptions,
@@ -118,6 +120,13 @@ class SuiteAudioEngine {
   private heldNoteLoopSeconds = HELD_NOTE_LOOP_SECONDS;
   private heldNoteCrossfadeSeconds = HELD_NOTE_LOOP_CROSSFADE_SECONDS;
   private reverbSilentUntil = 0;
+  private pitchBendSemitones = 0;
+  private modSlots: [ModulationSlotState, ModulationSlotState] = [
+    { target: "tremolo", amount: 0 },
+    { target: "mouth-wah", amount: 0 },
+  ];
+  private lfoTimer: ReturnType<typeof setInterval> | null = null;
+  private lfoPhase = 0;
 
   constructor() {
     for (const patch of loadPatches()) this.patches.set(patch.id, clonePatch(patch));
@@ -137,8 +146,10 @@ class SuiteAudioEngine {
     if (!this.context || this.context.state === "closed") {
       this.context = createAudioContext();
       this.bus = createSharedAudioBus(this.context);
+      this.context.addEventListener?.("statechange", () => this.syncLfoLoop());
       this.bus.master.gain.value = this.muted ? 0 : this.masterVolume;
       this.bus.reverbWet.gain.value = this.muted ? 0 : 0.12;
+      this.applyStaticModulation();
     }
     if (this.context.state !== "running") {
       let timeout: ReturnType<typeof setTimeout> | undefined;
@@ -154,6 +165,7 @@ class SuiteAudioEngine {
       }
     }
     if (this.context.state !== "running") throw new Error(`Browser audio is ${this.context.state}. Tap Test tone to retry.`);
+    this.syncLfoLoop();
     if (options.precacheDefaults !== false) {
       this.precache(["impact-soft", "impact-metal", "impact-low", "digital-snap", "air-chirp", "glass-ping"]);
     }
@@ -274,12 +286,14 @@ class SuiteAudioEngine {
     const voice = this.voices.get(voiceId);
     if (!voice?.isNote || voice.releaseScheduled || !voice.sourceFrequency) return;
     const targetMidi = clamp(targetMidiNote + semitoneOffset, 12, 108);
+    voice.baseMidi = targetMidi;
+    const bentMidi = clamp(targetMidi + this.pitchBendSemitones, 12, 108);
     if (voice.presetVoice) {
-      voice.presetVoice.setPitch(targetMidi, glideSeconds);
+      voice.presetVoice.setPitch(bentMidi, glideSeconds);
       return;
     }
     const referenceFrequency = voice.referenceFrequency ?? 220;
-    const targetFrequency = referenceFrequency * 2 ** ((targetMidi - 57) / 12 + (voice.pitchFineCents ?? 0) / 1200);
+    const targetFrequency = referenceFrequency * 2 ** ((bentMidi - 57) / 12 + (voice.pitchFineCents ?? 0) / 1200);
     const rate = clamp(targetFrequency / voice.sourceFrequency, 0.25, 4);
     const now = this.context?.currentTime ?? 0;
     if (!("playbackRate" in voice.sourceNode)) return;
@@ -287,6 +301,115 @@ class SuiteAudioEngine {
     playbackRate.cancelScheduledValues(now);
     playbackRate.setValueAtTime(playbackRate.value, now);
     playbackRate.linearRampToValueAtTime(rate, now + clamp(glideSeconds, 0.02, 0.5));
+  }
+
+  setPitchBend(semitones: number): void {
+    this.pitchBendSemitones = clamp(semitones, -12, 12);
+    this.applyLivePitchToVoices();
+  }
+
+  setModulation(slotIndex: 0 | 1, target: ModulationTarget, amount: number): void {
+    this.modSlots[slotIndex] = { target, amount: clamp(amount, 0, 1) };
+    this.applyStaticModulation();
+    this.syncLfoLoop();
+  }
+
+  resetPerformanceControls(): void {
+    this.pitchBendSemitones = 0;
+    this.modSlots = [
+      { target: "tremolo", amount: 0 },
+      { target: "mouth-wah", amount: 0 },
+    ];
+    this.applyLivePitchToVoices();
+    this.applyStaticModulation();
+    this.syncLfoLoop();
+  }
+
+  private getModAmount(target: ModulationTarget): number {
+    const total = this.modSlots.reduce(
+      (sum, slot) => sum + (slot.target === target ? slot.amount : 0),
+      0,
+    );
+    return clamp(total, 0, 1);
+  }
+
+  private applyLivePitchToVoices(vibratoSemitones = 0): void {
+    const now = this.context?.currentTime ?? 0;
+    const totalSemitones = this.pitchBendSemitones + vibratoSemitones;
+    for (const voice of this.voices.values()) {
+      if (!voice.isNote || voice.releaseScheduled || voice.baseMidi === undefined) continue;
+      const targetMidi = clamp(voice.baseMidi + totalSemitones, 12, 108);
+      if (voice.presetVoice) {
+        voice.presetVoice.setPitch(targetMidi, 0.018);
+      } else if ("playbackRate" in voice.sourceNode && voice.sourceFrequency) {
+        const targetFrequency = (voice.referenceFrequency ?? 220)
+          * 2 ** ((targetMidi - 57) / 12 + (voice.pitchFineCents ?? 0) / 1200);
+        voice.sourceNode.playbackRate.setTargetAtTime(
+          clamp(targetFrequency / voice.sourceFrequency, 0.25, 4),
+          now,
+          0.012,
+        );
+      }
+    }
+  }
+
+  private applyStaticModulation(): void {
+    const now = this.context?.currentTime ?? 0;
+    const bus = this.bus;
+    if (!bus) return;
+
+    const mouth = this.getModAmount("mouth-wah");
+    bus.mouthDry.gain.setTargetAtTime(1 - mouth * 0.85, now, 0.015);
+    bus.mouthWet.gain.setTargetAtTime(mouth * 1.45, now, 0.015);
+    bus.mouthF1.frequency.setTargetAtTime(280 + mouth * 540, now, 0.015);
+    bus.mouthF2.frequency.setTargetAtTime(720 + mouth * 730, now, 0.015);
+
+    const cutoffMod = this.getModAmount("filter-cutoff");
+    const reverbMod = this.getModAmount("reverb-send");
+    const maxCutoff = (this.context?.sampleRate ?? 44100) * 0.45;
+    for (const voice of this.voices.values()) {
+      const targetCutoff = voice.baseFilterCutoffHz === undefined
+        ? undefined
+        : clamp(voice.baseFilterCutoffHz * 2 ** (cutoffMod * 2.5), 80, maxCutoff);
+      if (targetCutoff !== undefined) {
+        if (voice.filterNode) {
+          voice.filterNode.frequency.setTargetAtTime(targetCutoff, now, 0.015);
+        }
+        voice.presetVoice?.setFilterCutoff?.(targetCutoff);
+      }
+      if (voice.reverbSendNode && voice.baseReverbSend !== undefined) {
+        voice.reverbSendNode.gain.setTargetAtTime(
+          clamp(voice.baseReverbSend + reverbMod * 0.45, 0, 0.65),
+          now,
+          0.015,
+        );
+      }
+    }
+  }
+
+  private syncLfoLoop(): void {
+    const needsLfo = this.getModAmount("tremolo") > 0.001 || this.getModAmount("vibrato") > 0.001;
+    const audioIsRunning = this.context?.state === "running" && Boolean(this.bus);
+    if (needsLfo && audioIsRunning && !this.lfoTimer) {
+      this.lfoTimer = setInterval(() => {
+        const now = this.context?.currentTime ?? 0;
+        this.lfoPhase = (this.lfoPhase + 0.016 * 5.5 * Math.PI * 2) % (Math.PI * 2);
+        const wave = Math.sin(this.lfoPhase);
+        const tremolo = this.getModAmount("tremolo");
+        if (this.bus) {
+          const gain = 1 - tremolo * 0.55 * (0.5 - 0.5 * wave);
+          this.bus.tremoloGain.gain.setTargetAtTime(gain, now, 0.012);
+        }
+        const vibrato = this.getModAmount("vibrato");
+        if (vibrato > 0.001) this.applyLivePitchToVoices(wave * vibrato * 0.65);
+      }, 16);
+    } else if ((!needsLfo || !audioIsRunning) && this.lfoTimer) {
+      clearInterval(this.lfoTimer);
+      this.lfoTimer = null;
+      const now = this.context?.currentTime ?? 0;
+      this.bus?.tremoloGain.gain.setTargetAtTime(1, now, 0.015);
+      this.applyLivePitchToVoices(0);
+    }
   }
 
   noteOff(voiceId: number | null | undefined): void {
@@ -456,6 +579,7 @@ class SuiteAudioEngine {
   }
 
   panicStop(): void {
+    this.pitchBendSemitones = 0;
     const bus = this.bus;
     const context = this.context;
     if (bus && context) {
@@ -639,9 +763,17 @@ class SuiteAudioEngine {
     source.loop = true;
     source.loopStart = loop.loopStartSample / context.sampleRate;
     source.loopEnd = loop.loopEndSample / context.sampleRate;
+    if (this.pitchBendSemitones !== 0) {
+      source.playbackRate.value = clamp(2 ** (this.pitchBendSemitones / 12), 0.25, 4);
+    }
 
     const filter = patch.ext.filter.enabled
-      ? createVoiceFilter(context, patch.ext.filter.mode, patch.ext.filter.cutoffHz, patch.ext.filter.resonanceQ)
+      ? createVoiceFilter(
+          context,
+          patch.ext.filter.mode,
+          clamp(patch.ext.filter.cutoffHz * 2 ** (this.getModAmount("filter-cutoff") * 2.5), 80, context.sampleRate * 0.45),
+          patch.ext.filter.resonanceQ,
+        )
       : harmonicActive
         ? createHarmonicResonator(context, params[2] ?? 220, harmonicSettings.mode, harmonicSettings.ring)
         : null;
@@ -655,7 +787,8 @@ class SuiteAudioEngine {
     const initialGain = rawVelocity * (this.pedals.soft ? 0.35 : 1);
     gain.gain.setValueAtTime(initialGain, now);
     const reverbSend = context.createGain();
-    reverbSend.gain.value = clamp(patch.ext.space.reverbMix * 0.5, 0, 0.5);
+    const baseReverbSend = clamp(patch.ext.space.reverbMix * 0.5, 0, 0.5);
+    reverbSend.gain.value = clamp(baseReverbSend + this.getModAmount("reverb-send") * 0.45, 0, 0.65);
 
     const sourceOutput: AudioNode = filter ?? source;
     if (filter) {
@@ -674,6 +807,11 @@ class SuiteAudioEngine {
       gainNode: gain,
       isNote: true,
       noteVelocity: rawVelocity,
+      baseMidi: midi,
+      filterNode: filter,
+      baseFilterCutoffHz: patch.ext.filter.enabled ? patch.ext.filter.cutoffHz : undefined,
+      reverbSendNode: reverbSend,
+      baseReverbSend,
       sourceFrequency: referenceFrequency * 2 ** ((midi - 57) / 12 + pitchFineCents / 1200),
       referenceFrequency,
       pitchFineCents,
@@ -715,20 +853,26 @@ class SuiteAudioEngine {
     const panner = context.createStereoPanner();
     panner.pan.value = clamp(pan, -1, 1);
     const reverbSend = context.createGain();
-    reverbSend.gain.value = clamp(patch.ext.space.reverbMix * 0.5, 0, 0.5);
+    const baseReverbSend = clamp(patch.ext.space.reverbMix * 0.5, 0, 0.5);
+    reverbSend.gain.value = clamp(baseReverbSend + this.getModAmount("reverb-send") * 0.45, 0, 0.65);
     panner.connect(bus.master);
     panner.connect(reverbSend).connect(bus.reverbInput);
     const levelScale = clamp(patch.params[0] ?? 1, 0, 1) * (this.pedals.soft ? 0.35 : 1);
     const waveformByShape: InstrumentWave[] = ["sine", "triangle", "sawtooth", "square", "sine", "pulse"];
     const shape = clamp(Math.round(patch.params[6] ?? 0), 0, waveformByShape.length - 1);
     const voice = createPresetVoice(context, preset, {
-      midiNote: midi,
+      midiNote: clamp(midi + this.pitchBendSemitones, 12, 108),
       velocity: velocity * levelScale,
       level: 1,
       attackSeconds: patch.params[3] ?? preset.envelope.attackSeconds,
       releaseSeconds: patch.params[5] ?? preset.envelope.releaseSeconds,
       filterMode: patch.ext.filter.mode,
-      cutoffHz: patch.ext.filter.enabled ? patch.ext.filter.cutoffHz : preset.filter.cutoffHz,
+      cutoffHz: clamp(
+        (patch.ext.filter.enabled ? patch.ext.filter.cutoffHz : preset.filter.cutoffHz)
+          * 2 ** (this.getModAmount("filter-cutoff") * 2.5),
+        80,
+        context.sampleRate * 0.45,
+      ),
       resonanceQ: patch.ext.filter.enabled ? patch.ext.filter.resonanceQ : preset.filter.q,
       waveform: waveformByShape[shape],
       pulseWidth: patch.params[7] === undefined ? preset.pulseWidth : clamp(patch.params[7], 0.05, 0.95),
@@ -754,6 +898,10 @@ class SuiteAudioEngine {
       levelScale,
       isNote: true,
       noteVelocity: velocity,
+      baseMidi: midi,
+      baseFilterCutoffHz: patch.ext.filter.enabled ? patch.ext.filter.cutoffHz : preset.filter.cutoffHz,
+      reverbSendNode: reverbSend,
+      baseReverbSend,
       sourceFrequency: 440 * 2 ** ((midi - 69) / 12),
       referenceFrequency: preset.defaultFrequency,
       pitchFineCents: patch.ext.pitchFineCents,

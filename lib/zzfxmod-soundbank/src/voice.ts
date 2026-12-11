@@ -4,6 +4,7 @@ export interface PresetVoice {
   readonly source: OscillatorNode;
   readonly gain: GainNode;
   setPitch(midiNote: number, glideSeconds?: number): void;
+  setFilterCutoff(cutoffHz: number): void;
   setLevel(level: number): void;
   release(releaseSeconds?: number): void;
   releaseAt(time: number, releaseSeconds?: number): void;
@@ -227,6 +228,15 @@ export function createPresetVoice(
         oscillator.frequency.setValueAtTime(oscillator.frequency.value, context.currentTime);
         oscillator.frequency.linearRampToValueAtTime(targetFrequency * ratio, end);
       });
+    },
+    setFilterCutoff(cutoffHz) {
+      const now = context.currentTime;
+      filter.frequency.cancelScheduledValues(now);
+      filter.frequency.setTargetAtTime(
+        clamp(cutoffHz, 40, context.sampleRate * 0.45),
+        now,
+        0.015,
+      );
     },
     setLevel(nextLevel) {
       const now = context.currentTime;

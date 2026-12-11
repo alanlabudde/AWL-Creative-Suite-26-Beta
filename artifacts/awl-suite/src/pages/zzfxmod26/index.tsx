@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import StudioView from "./studio/StudioView";
 import LoopTuning from "./LoopTuning";
 import type { SoundPatch, SuiteExtension, StudioStatus, StudioViewProps, ZzfxClassicParams, SequenceStep } from "./studio/types";
-import type { PatchExtensions, SuitePatch, SuiteSong, ZzfxParams } from "@/audio/types";
+import type { ModulationSlotState, PatchExtensions, SuitePatch, SuiteSong, ZzfxParams } from "@/audio/types";
 import { suiteAudio } from "@/audio/engine/suiteAudioEngine";
 import { applyBitCrush, generateZzfxSamples } from "@/audio/engine/zzfxCore";
 import {
@@ -161,6 +161,9 @@ export default function ZZFXMOD26Page() {
   const [analyser, setAnalyser] = useState<AnalyserNode | null>(null);
   const [masterVolume, setMasterVolume] = useState(0.82);
   const [rawCode, setRawCode] = useState("");
+  const [pitchBend, setPitchBend] = useState(0);
+  const [mod1, setMod1] = useState<ModulationSlotState>({ target: "tremolo", amount: 0 });
+  const [mod2, setMod2] = useState<ModulationSlotState>({ target: "mouth-wah", amount: 0 });
   const [sequence, setSequence] = useState<SequenceStep[]>(() => {
     const saved = suiteAudio.getSong("studio-sequence");
     return saved ? sequenceFromSong(saved) : sequenceFromSong({
@@ -284,6 +287,7 @@ export default function ZZFXMOD26Page() {
       if (audioTestTimer.current !== null) clearTimeout(audioTestTimer.current);
       keyboardVoiceNotes.current.clear();
       suiteAudio.stopAll();
+      suiteAudio.resetPerformanceControls();
       noteVoiceIds.current.clear();
       noteRequests.current.clear();
     };
@@ -442,7 +446,11 @@ export default function ZZFXMOD26Page() {
   const handleStop = useCallback((panic = false) => {
     playbackGeneration.current += 1;
     if (audioTestTimer.current !== null) clearTimeout(audioTestTimer.current);
-    if (panic) suiteAudio.panicStop();
+    if (panic) {
+      suiteAudio.panicStop();
+      suiteAudio.setPitchBend(0);
+      setPitchBend(0);
+    }
     else suiteAudio.stopAll();
     setKeyboardResetKey(value => value + 1);
     noteVoiceIds.current.clear();
@@ -460,6 +468,18 @@ export default function ZZFXMOD26Page() {
   }, [notify]);
 
   const handlePanic = useCallback(() => handleStop(true), [handleStop]);
+
+  const handlePitchBendChange = useCallback((normalized: number) => {
+    const clamped = Math.max(-1, Math.min(1, normalized));
+    setPitchBend(clamped);
+    suiteAudio.setPitchBend(clamped * 2);
+  }, []);
+
+  const handleModChange = useCallback((slot: 0 | 1, next: ModulationSlotState) => {
+    if (slot === 0) setMod1(next);
+    else setMod2(next);
+    suiteAudio.setModulation(slot, next.target, next.amount);
+  }, []);
 
   useEffect(() => {
     if (window.parent === window || new URLSearchParams(window.location.search).get("sammyEmbed") !== "1") return;
@@ -575,6 +595,8 @@ export default function ZZFXMOD26Page() {
       playbackGeneration.current += 1;
       if (audioTestTimer.current !== null) clearTimeout(audioTestTimer.current);
       suiteAudio.stopAll();
+      suiteAudio.setPitchBend(0);
+      setPitchBend(0);
       setKeyboardResetKey(value => value + 1);
       suiteAudio.setPedals({ soft: false, sustain: false, sostenuto: false, latchMode: false });
       noteVoiceIds.current.clear();
@@ -905,6 +927,11 @@ export default function ZZFXMOD26Page() {
     rawCode,
     analyser,
     soundingKeyboardNotes,
+    pitchBend,
+    mod1,
+    mod2,
+    onPitchBendChange: handlePitchBendChange,
+    onModChange: handleModChange,
     onPatchSelect: (id) => {
       if (workingPatch && !window.confirm("Discard the unsaved working sound and load this sound?")) return;
       setWorkingPatch(undefined);

@@ -3,14 +3,14 @@
     {
       "name": "AWLCS-architecture-map.txt",
       "title": "Whole-suite architecture map",
-      "bytes": 251921,
-      "sha256": "4d0995d279bad38dba3a4c25592e4811a354cdc38a11c2a4e0c892fce580b2f1"
+      "bytes": 252276,
+      "sha256": "29dca644256bfc444964c50c4e7e798ce8b31c0d6de9459562feec0c6196ff7c"
     },
     {
       "name": "ZZFXMOD26-and-SAMMY-source.txt",
       "title": "ZZFXMOD26 and SAMMY source",
-      "bytes": 1045229,
-      "sha256": "4c8594c7c71d6bb2c52fb92298e5c62e2a068588c4c9f52782fe768fa131f2ca"
+      "bytes": 1061670,
+      "sha256": "73383bda5d38742a02a5359341959f08df63cbb3705ce863b36f0911068e6279"
     }
   ]
 }

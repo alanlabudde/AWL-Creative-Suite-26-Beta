@@ -23,6 +23,12 @@ export type ZzfxParams = [
 
 export type HarmonicMode = "off" | "12th" | "7th" | "5th" | "pinch";
 export type HarmonicVariant = "normal" | "bright" | "hollow";
+export type ModulationTarget = "tremolo" | "vibrato" | "mouth-wah" | "filter-cutoff" | "reverb-send";
+
+export interface ModulationSlotState {
+  target: ModulationTarget;
+  amount: number;
+}
 
 export interface HarmonicSettings {
   enabled: boolean;
@@ -132,6 +138,7 @@ export interface ActiveVoiceRecord {
   presetVoice?: {
     setPitch(midiNote: number, glideSeconds?: number): void;
     setLevel(level: number): void;
+    setFilterCutoff?(cutoffHz: number): void;
     stopAt(time: number): void;
     disconnect(): void;
   };
@@ -139,6 +146,11 @@ export interface ActiveVoiceRecord {
   isNote?: boolean;
   noteReleased?: boolean;
   noteVelocity?: number;
+  baseMidi?: number;
+  filterNode?: BiquadFilterNode | null;
+  baseFilterCutoffHz?: number;
+  reverbSendNode?: GainNode;
+  baseReverbSend?: number;
   sourceFrequency?: number;
   referenceFrequency?: number;
   pitchFineCents?: number;

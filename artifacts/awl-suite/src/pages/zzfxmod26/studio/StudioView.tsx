@@ -2,12 +2,13 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
 import { Link } from "wouter";
 import { ArrowLeft, AudioLines, ChevronDown, ChevronLeft, ChevronRight, Copy, Dices, Download, FileCode2, FileUp, Headphones, Lock, LockKeyhole, Pause, Play, Plus, RotateCcw, Save, SlidersHorizontal, Sparkles, Star, Trash2, Undo2, Redo2, Volume2, Waves } from "lucide-react";
-import type { HarmonicMode, HarmonicSettings, HarmonicVariant } from "@/audio/types";
+import type { HarmonicMode, HarmonicSettings, HarmonicVariant, ModulationTarget } from "@/audio/types";
 import { DEFAULT_HARMONIC_SETTINGS } from "@/audio/engine/soundBankStore";
 import type { StudioViewProps, SoundPatch, ZzfxClassicParams, SuiteExtension } from "./types";
 import { canShiftKeyboardOctave, keyboardFrequencyRange, PET_HIGH_PITCH_WARNING_HZ, shiftKeyboardNote } from "./keyboardPitch";
 import { keyboardRangeLabel, microtonalKeyPosition, releaseSecondsToSlider, releaseSliderToSeconds, staffNote } from "./musicStaff";
 import SourceDownloads from "../SourceDownloads";
+import { TouchPerformanceSlider } from "./TouchPerformanceSlider";
 import "./studio.css";
 
 const classicFields: { key: keyof ZzfxClassicParams; label: string; min: number; max: number; step: number; unit?: string }[] = [
@@ -321,7 +322,8 @@ function Keyboard({
   onNoteOn, onNoteOff, onNoteVolumeChange, onNoteGlide, onPedalChange, onDamperTailChange, onPedalLatchChange,
   activePedals, onHeldNotesChange, analyser, resetKey, muted, onMuteToggle, onPanicClick, onResetPatch,
   harmonics, onHarmonicsChange, harmonicsDisabled, audioSampleRate = 44100, soundingNotes,
-}: Pick<StudioViewProps, "onNoteOn" | "onNoteOff" | "onNoteVolumeChange" | "onNoteGlide" | "onPedalChange" | "onDamperTailChange" | "onPedalLatchChange" | "muted" | "onMuteToggle" | "onResetPatch" | "audioSampleRate"> & {
+  pitchBend, mod1, mod2, onPitchBendChange, onModChange,
+}: Pick<StudioViewProps, "onNoteOn" | "onNoteOff" | "onNoteVolumeChange" | "onNoteGlide" | "onPedalChange" | "onDamperTailChange" | "onPedalLatchChange" | "muted" | "onMuteToggle" | "onResetPatch" | "audioSampleRate" | "pitchBend" | "mod1" | "mod2" | "onPitchBendChange" | "onModChange"> & {
   activePedals: ReadonlySet<string>;
   onHeldNotesChange: (notes: string[]) => void;
   soundingNotes: string[];
@@ -550,20 +552,59 @@ function Keyboard({
       <div className="wave-controls"><button type="button" className="panic-mute" data-testid="button-mute" aria-pressed={Boolean(muted)} onClick={onMuteToggle}>{muted ? "Unmute" : "Mute"}</button><button type="button" className="panic-control" data-panic-button data-testid="button-panic-reset" aria-label="Panic stop all sound" title="Panic stops audio immediately and clears held keys, pedals, and playback" onClick={onPanicClick}><Pause size={13} fill="currentColor" /> Panic</button><button type="button" className="patch-reset" data-testid="button-reset-flute" title="Restore the original Soft Flute sound; this stays unsaved and can be undone" onClick={onResetPatch}>Reset</button><label className="wave-toggle"><input type="checkbox" checked={waveformEnabled} onChange={event => setWaveformEnabled(event.currentTarget.checked)} /> Wave</label>
         <label className="wave-color" title="Waveform color"><span className="visually-hidden">Waveform color</span><input type="color" value={waveColor} onChange={event => setWaveColor(event.currentTarget.value)} /></label></div></div>
     <div className="velocity-hint">Top: very soft · middle: medium · bottom: loud · slide vertically for volume</div>
-    <div className="keys" data-testid="keyboard-keys" ref={keySurfaceRef} onPointerMove={glidePointer}>
-      <div className="velocity-zone zone-soft" /><div className="velocity-zone zone-medium" /><div className="velocity-zone zone-loud" />
-      <canvas className="key-waveform" aria-hidden="true" style={{ visibility: waveformEnabled ? "visible" : "hidden" }} />
-      {white.map((note) =>
-      <button key={note} type="button" data-note={note} aria-label={`Play ${note}`} data-testid={`key-${note}`} className={`key-white ${held.has(note) ? "key-held" : ""}`}
-        onPointerDown={event => startNote(event, note)} onPointerUp={releaseNote} onPointerCancel={releaseNote} onLostPointerCapture={releaseNote} />)}
-      {black.map(({ note, after }) => <button key={note} type="button" data-note={note} aria-label={`Play ${note}`} data-testid={`key-${note}`}
-        className={`key-black ${held.has(note) ? "key-held" : ""}`} style={{ left: `${((after + 1) / 14) * 100}%` }}
-        onPointerDown={event => startNote(event, note)} onPointerUp={releaseNote} onPointerCancel={releaseNote} onLostPointerCapture={releaseNote} />)}
-      <div className="key-labels" aria-hidden="true">
-        {white.map(note => <KeyNoteLabel key={note} note={note} />)}
-        {black.map(({ note, after }) => <span key={note} className="black-label-slot" style={{ left: `${((after + 1) / 14) * 100}%` }}><KeyNoteLabel note={note} dark /></span>)}
+    <div className="keyboard-deck">
+      <div className="perf-deck-left" aria-label="Pitch and modulation controls">
+        <div className="perf-slot">
+          <TouchPerformanceSlider
+            label="Pitch bend"
+            bipolar
+            snapBack
+            value={pitchBend}
+            readout={`${pitchBend >= 0 ? "+" : ""}${(pitchBend * 2).toFixed(1)} st`}
+            onChange={onPitchBendChange}
+          />
+        </div>
+        {([0, 1] as const).map((slot) => {
+          const mod = slot === 0 ? mod1 : mod2;
+          return (
+            <div key={slot} className="perf-slot">
+              <select
+                aria-label={`Modulation ${slot + 1} target`}
+                className="perf-target-select"
+                value={mod.target}
+                onChange={(event) => onModChange(slot, { ...mod, target: event.currentTarget.value as ModulationTarget })}
+              >
+                <option value="tremolo">TREM</option>
+                <option value="vibrato">VIB</option>
+                <option value="mouth-wah">WAH</option>
+                <option value="filter-cutoff">FILT</option>
+                <option value="reverb-send">VERB</option>
+              </select>
+              <TouchPerformanceSlider
+                label={`MOD ${slot + 1}`}
+                value={mod.amount}
+                readout={`${Math.round(mod.amount * 100)}%`}
+                onChange={(amount) => onModChange(slot, { ...mod, amount })}
+              />
+            </div>
+          );
+        })}
       </div>
-      <StaffOverlay notes={soundingNotes} />
+      <div className="keys" data-testid="keyboard-keys" ref={keySurfaceRef} onPointerMove={glidePointer}>
+        <div className="velocity-zone zone-soft" /><div className="velocity-zone zone-medium" /><div className="velocity-zone zone-loud" />
+        <canvas className="key-waveform" aria-hidden="true" style={{ visibility: waveformEnabled ? "visible" : "hidden" }} />
+        {white.map((note) =>
+          <button key={note} type="button" data-note={note} aria-label={`Play ${note}`} data-testid={`key-${note}`} className={`key-white ${held.has(note) ? "key-held" : ""}`}
+            onPointerDown={event => startNote(event, note)} onPointerUp={releaseNote} onPointerCancel={releaseNote} onLostPointerCapture={releaseNote} />)}
+        {black.map(({ note, after }) => <button key={note} type="button" data-note={note} aria-label={`Play ${note}`} data-testid={`key-${note}`}
+          className={`key-black ${held.has(note) ? "key-held" : ""}`} style={{ left: `${((after + 1) / 14) * 100}%` }}
+          onPointerDown={event => startNote(event, note)} onPointerUp={releaseNote} onPointerCancel={releaseNote} onLostPointerCapture={releaseNote} />)}
+        <div className="key-labels" aria-hidden="true">
+          {white.map(note => <KeyNoteLabel key={note} note={note} />)}
+          {black.map(({ note, after }) => <span key={note} className="black-label-slot" style={{ left: `${((after + 1) / 14) * 100}%` }}><KeyNoteLabel note={note} dark /></span>)}
+        </div>
+        <StaffOverlay notes={soundingNotes} />
+      </div>
     </div>
     <div className={`microtonal-row ${useIncorrectMicrotonalLayout ? "microtonal-row-original" : "microtonal-row-aligned"}`} aria-label="Quarter-tone keys" onPointerMove={glidePointer}>
       {Array.from({ length: 24 }, (_, index) => {
@@ -963,7 +1004,9 @@ export default function StudioView(props: StudioViewProps) {
             onPedalLatchChange={props.onPedalLatchChange} activePedals={pedalsDown} onHeldNotesChange={handleHeldNotesChange}
             soundingNotes={props.soundingKeyboardNotes ?? []}
             harmonics={patch?.ext.harmonics ?? DEFAULT_HARMONIC_SETTINGS} onHarmonicsChange={patch ? updateHarmonics : () => undefined}
-            harmonicsDisabled={!patch} audioSampleRate={props.audioSampleRate} />
+            harmonicsDisabled={!patch} audioSampleRate={props.audioSampleRate}
+            pitchBend={props.pitchBend} mod1={props.mod1} mod2={props.mod2}
+            onPitchBendChange={props.onPitchBendChange} onModChange={props.onModChange} />
           <section className="generate-panel panel">
             <div className="panel-title"><div><span className="eyebrow">ORIGINAL ZzFX WORKFLOW</span><h2>Generate</h2></div><Sparkles size={17} /></div>
             <div className="generate-featured">

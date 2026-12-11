@@ -1,4 +1,4 @@
-import type { HarmonicSettings } from "@/audio/types";
+import type { HarmonicSettings, ModulationSlotState } from "@/audio/types";
 
 export type ZzfxClassicParams = {
   volume: number;
@@ -84,6 +84,9 @@ export type StudioViewProps = {
   soundingKeyboardNotes?: string[];
   sampleName?: string;
   rawCode?: string;
+  pitchBend: number;
+  mod1: ModulationSlotState;
+  mod2: ModulationSlotState;
   onPatchSelect: (id: string) => void;
   onPatchChange: (patch: SoundPatch) => void;
   onPreviewPatch: (patch: SoundPatch) => void;
@@ -118,4 +121,6 @@ export type StudioViewProps = {
   onTempoChange: (tempo: number) => void;
   onSequencePlay?: () => void;
   onSequenceStop?: () => void;
+  onPitchBendChange: (normalized: number) => void;
+  onModChange: (slot: 0 | 1, next: ModulationSlotState) => void;
 };

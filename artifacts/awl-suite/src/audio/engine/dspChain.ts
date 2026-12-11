@@ -1,5 +1,10 @@
 export interface SharedAudioBus {
   master: GainNode;
+  tremoloGain: GainNode;
+  mouthDry: GainNode;
+  mouthWet: GainNode;
+  mouthF1: BiquadFilterNode;
+  mouthF2: BiquadFilterNode;
   compressor: DynamicsCompressorNode;
   reverbInput: GainNode;
   reverbWet: GainNode;
@@ -43,14 +48,36 @@ export function createSharedAudioBus(context: AudioContext): SharedAudioBus {
   const analyser = context.createAnalyser();
   analyser.fftSize = 2048;
 
-  master.connect(compressor);
+  const tremoloGain = context.createGain();
+  tremoloGain.gain.value = 1;
+  const mouthDry = context.createGain();
+  mouthDry.gain.value = 1;
+  const mouthWet = context.createGain();
+  mouthWet.gain.value = 0;
+  const mouthF1 = context.createBiquadFilter();
+  mouthF1.type = "bandpass";
+  mouthF1.frequency.value = 280;
+  mouthF1.Q.value = 3.2;
+  const mouthF2 = context.createBiquadFilter();
+  mouthF2.type = "bandpass";
+  mouthF2.frequency.value = 720;
+  mouthF2.Q.value = 4;
+
+  master.connect(tremoloGain);
+  tremoloGain.connect(mouthDry);
+  mouthDry.connect(compressor);
+  tremoloGain.connect(mouthF1);
+  tremoloGain.connect(mouthF2);
+  mouthF1.connect(mouthWet);
+  mouthF2.connect(mouthWet);
+  mouthWet.connect(compressor);
   reverbInput.connect(convolver);
   convolver.connect(reverbWet);
   reverbWet.connect(compressor);
   compressor.connect(analyser);
   analyser.connect(context.destination);
 
-  return { master, compressor, reverbInput, reverbWet, analyser };
+  return { master, tremoloGain, mouthDry, mouthWet, mouthF1, mouthF2, compressor, reverbInput, reverbWet, analyser };
 }
 
 export function createVoiceFilter(
