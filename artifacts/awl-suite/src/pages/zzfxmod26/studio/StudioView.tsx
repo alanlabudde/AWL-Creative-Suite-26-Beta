@@ -570,15 +570,16 @@ function Keyboard({
             <div key={slot} className="perf-slot">
               <select
                 aria-label={`Modulation ${slot + 1} target`}
+                title={`Modulation ${slot + 1}: ${mod.target}`}
                 className="perf-target-select"
                 value={mod.target}
                 onChange={(event) => onModChange(slot, { ...mod, target: event.currentTarget.value as ModulationTarget })}
               >
-                <option value="tremolo">TREM</option>
+                <option value="tremolo">TRM</option>
                 <option value="vibrato">VIB</option>
                 <option value="mouth-wah">WAH</option>
-                <option value="filter-cutoff">FILT</option>
-                <option value="reverb-send">VERB</option>
+                <option value="filter-cutoff">FLT</option>
+                <option value="reverb-send">REV</option>
               </select>
               <TouchPerformanceSlider
                 label={`MOD ${slot + 1}`}

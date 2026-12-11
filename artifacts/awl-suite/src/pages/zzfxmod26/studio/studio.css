@@ -413,7 +413,7 @@
 .keyboard-deck { display: flex; align-items: stretch; gap: 8px; min-width: 0; }
 .keyboard-deck > .keys { flex: 1; min-width: 0; }
 .perf-deck-left { display: flex; align-items: stretch; gap: 6px; flex: 0 0 auto; }
-.perf-slot { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 42px; min-width: 0; }
+.perf-slot { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 52px; min-width: 0; }
 .perf-target-select { width: 100%; height: 20px; border: 1px solid var(--line); background: #f0eee6; color: var(--ink); padding: 0 2px; font: 7px "DM Mono", monospace; }
 .perf-slider { display: flex; flex: 1; flex-direction: column; align-items: center; width: 100%; min-height: 0; gap: 4px; user-select: none; -webkit-user-select: none; }
 .perf-slider-track { position: relative; display: block; flex: 1; width: 26px; min-height: 96px; border: 1px solid #b8b7ad; border-radius: 3px; background: #e8e5da; touch-action: none; cursor: ns-resize; }
@@ -427,7 +427,7 @@
 @media (max-width: 430px) {
   .keyboard-deck { gap: 5px; }
   .perf-deck-left { gap: 3px; }
-  .perf-slot { width: 34px; }
+  .perf-slot { width: 38px; }
   .perf-target-select { font-size: 6px; }
   .perf-slider-track { width: 22px; }
 }
