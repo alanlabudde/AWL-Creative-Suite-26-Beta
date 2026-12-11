@@ -9128,7 +9128,7 @@ export function releaseSecondsToSlider(seconds: number, maxSeconds = 3): number 
 .keyboard-deck { display: flex; align-items: stretch; gap: 8px; min-width: 0; }
 .keyboard-deck > .keys { flex: 1; min-width: 0; }
 .perf-deck-left { display: flex; align-items: stretch; gap: 6px; flex: 0 0 auto; }
-.perf-slot { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 42px; min-width: 0; }
+.perf-slot { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 52px; min-width: 0; }
 .perf-target-select { width: 100%; height: 20px; border: 1px solid var(--line); background: #f0eee6; color: var(--ink); padding: 0 2px; font: 7px "DM Mono", monospace; }
 .perf-slider { display: flex; flex: 1; flex-direction: column; align-items: center; width: 100%; min-height: 0; gap: 4px; user-select: none; -webkit-user-select: none; }
 .perf-slider-track { position: relative; display: block; flex: 1; width: 26px; min-height: 96px; border: 1px solid #b8b7ad; border-radius: 3px; background: #e8e5da; touch-action: none; cursor: ns-resize; }
@@ -9142,7 +9142,7 @@ export function releaseSecondsToSlider(seconds: number, maxSeconds = 3): number 
 @media (max-width: 430px) {
   .keyboard-deck { gap: 5px; }
   .perf-deck-left { gap: 3px; }
-  .perf-slot { width: 34px; }
+  .perf-slot { width: 38px; }
   .perf-target-select { font-size: 6px; }
   .perf-slider-track { width: 22px; }
 }
@@ -9818,15 +9818,16 @@ function Keyboard({
             <div key={slot} className="perf-slot">
               <select
                 aria-label={`Modulation ${slot + 1} target`}
+                title={`Modulation ${slot + 1}: ${mod.target}`}
                 className="perf-target-select"
                 value={mod.target}
                 onChange={(event) => onModChange(slot, { ...mod, target: event.currentTarget.value as ModulationTarget })}
               >
-                <option value="tremolo">TREM</option>
+                <option value="tremolo">TRM</option>
                 <option value="vibrato">VIB</option>
                 <option value="mouth-wah">WAH</option>
-                <option value="filter-cutoff">FILT</option>
-                <option value="reverb-send">VERB</option>
+                <option value="filter-cutoff">FLT</option>
+                <option value="reverb-send">REV</option>
               </select>
               <TouchPerformanceSlider
                 label={`MOD ${slot + 1}`}
@@ -22247,7 +22248,7 @@ artifacts/awl-suite/src/pages/zzfxmod26/studio/keyboardPitch.ts (1566 bytes)
 artifacts/awl-suite/src/pages/zzfxmod26/studio/musicStaff.test.ts (1798 bytes)
 artifacts/awl-suite/src/pages/zzfxmod26/studio/musicStaff.ts (2308 bytes)
 artifacts/awl-suite/src/pages/zzfxmod26/studio/studio.css (53856 bytes)
-artifacts/awl-suite/src/pages/zzfxmod26/studio/StudioView.tsx (74306 bytes)
+artifacts/awl-suite/src/pages/zzfxmod26/studio/StudioView.tsx (74367 bytes)
 artifacts/awl-suite/src/pages/zzfxmod26/studio/TouchPerformanceSlider.tsx (3762 bytes)
 artifacts/awl-suite/src/pages/zzfxmod26/studio/types.ts (3644 bytes)
 artifacts/sammy-speech/.gitignore (62 bytes)

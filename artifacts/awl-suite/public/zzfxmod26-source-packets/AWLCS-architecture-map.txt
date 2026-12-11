@@ -3030,7 +3030,7 @@ Export bodies are omitted; CSS files are listed without JS/TS exports.
   export type StaffNote
 --- artifacts/awl-suite/src/pages/zzfxmod26/studio/studio.css (53856 bytes) ---
   [CSS file; no JS/TS exports]
---- artifacts/awl-suite/src/pages/zzfxmod26/studio/StudioView.tsx (74306 bytes) ---
+--- artifacts/awl-suite/src/pages/zzfxmod26/studio/StudioView.tsx (74367 bytes) ---
   export default function StudioView(props: StudioViewProps)
 --- artifacts/awl-suite/src/pages/zzfxmod26/studio/TouchPerformanceSlider.tsx (3762 bytes) ---
   export function TouchPerformanceSlider({ label, value, bipolar = false, snapBack = false, readout, onChange, }: TouchPerformanceSliderProps)
